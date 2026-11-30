@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebScan</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#05070d; --panel:#0a111e; --panel2:#101b2d; --line:#1b3350; --text:#e4f4ff; --mute:#8aa6c1;
+  --accent:#00e5ff; --accent2:#9d6bff; --ink:#02121a; --ok:#2dffa0; --warn:#ffc23d; --bad:#ff4d6d; --ot:#ff8a3d;
+  --glow:0 0 12px #00e5ff55;
+  --radius:6px; --mono:ui-monospace,"Cascadia Code",Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:24px;padding:14px 28px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.2px}
+.logo i{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;color:#fff;font-style:normal;font-size:15px}
+nav{display:flex;gap:4px}
+nav button{background:none;border:0;color:var(--mute);font:inherit;font-weight:600;padding:8px 16px;border-radius:8px;cursor:pointer}
+nav button:hover{color:var(--text);background:var(--panel2)}
+nav button.on{color:var(--text);background:var(--panel2);box-shadow:inset 0 -2px 0 var(--accent)}
+.spacer{flex:1}
+main{max-width:1280px;margin:0 auto;padding:24px 28px 60px}
+.view{display:none}.view.on{display:block}
+.grid{display:grid;grid-template-columns:minmax(320px,400px) 1fr;gap:20px;align-items:start}
+@media(max-width:960px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){header{flex-wrap:wrap;gap:10px;padding:10px 14px}nav button{padding:6px 9px}main{padding:16px 14px 40px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+.card h3{margin:0 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--mute)}
+.card p.hint{margin:0 0 10px;color:var(--mute);font-size:12.5px}
+.stack>*+*{margin-top:16px}
+textarea,input[type=text],input[type=number],select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:13px var(--mono);outline:none}
+select,input[type=text],input[type=number]{font-family:inherit}
+textarea:focus,input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px #00e5ff33}
+textarea{resize:vertical;min-height:120px}
+.drop{border:1.5px dashed var(--line);border-radius:10px;transition:.15s}
+.drop.over{border-color:var(--accent);background:#00e5ff14}
+.row{display:flex;gap:10px;align-items:center}
+.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:600 13px inherit;font-family:inherit;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#fff;padding:12px 18px;font-size:15px;width:100%;box-shadow:0 4px 18px #4f8cff40}
+.btn.primary:hover{filter:brightness(1.1)}
+.btn.danger{background:var(--bad);border:0;color:#fff;padding:12px 18px;font-size:15px;width:100%}
+.btn.sm{padding:5px 10px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.est{font-size:12.5px;margin-top:8px;color:var(--mute);min-height:18px}
+.est b{color:var(--text)}.est .w{color:var(--warn)}.est .e{color:var(--bad)}
+details summary{cursor:pointer;color:var(--mute);font-weight:600;font-size:13px;padding:4px 0}
+.adv{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:10px}
+.adv label{font-size:11.5px;color:var(--mute);display:block;margin-bottom:3px}
+.adv .full{grid-column:1/-1}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:12px}
+.tile{background:var(--panel2);border-radius:10px;padding:12px 14px}
+.tile .n{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .l{font-size:11.5px;color:var(--mute);text-transform:uppercase;letter-spacing:.6px}
+.tile.ot .n{color:var(--ot)}.tile.ok .n{color:var(--ok)}.tile.bad .n{color:var(--bad)}.tile.new .n{color:var(--accent)}.tile.chg .n{color:var(--warn)}
+.bar{height:10px;background:var(--panel2);border-radius:99px;overflow:hidden;margin:14px 0 6px}
+.bar>div{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:99px;transition:width .4s}
+.bar.run>div{background-size:200% 100%;animation:sh 1.4s linear infinite;background-image:linear-gradient(90deg,var(--accent),var(--accent2),var(--accent))}
+@keyframes sh{to{background-position:-200% 0}}
+.status{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mute)}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11.5px;font-weight:700;background:var(--panel2);color:var(--mute)}
+.pill.running,.pill.preparing{background:#00e5ff22;color:var(--accent)}
+.pill.done{background:#2dffa01f;color:var(--ok)}
+.pill.stopped,.pill.stopping{background:#ffc23d1f;color:var(--warn)}
+.toolbar{display:flex;gap:10px;align-items:center;margin:18px 0 10px;flex-wrap:wrap}
+.toolbar input[type=text]{max-width:280px}
+.chips{display:flex;gap:6px}
+.chip{border:1px solid var(--line);background:none;color:var(--mute);border-radius:99px;padding:4px 12px;font:600 12px inherit;font-family:inherit;cursor:pointer}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.tw{overflow:auto;border:1px solid var(--line);border-radius:10px;max-height:520px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{position:sticky;top:0;background:var(--panel2);text-align:left;padding:9px 12px;font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--mute);cursor:pointer;user-select:none;white-space:nowrap}
+th:hover{color:var(--text)}
+td{padding:8px 12px;border-top:1px solid var(--line);vertical-align:top}
+tr:hover td{background:var(--panel2)}
+td.ip{font-family:var(--mono);white-space:nowrap}
+td a{color:var(--accent);text-decoration:none}td a:hover{text-decoration:underline}
+.tag{display:inline-block;font:600 11px var(--mono);padding:1px 7px;border-radius:6px;margin:1px 3px 1px 0;background:var(--panel2);border:1px solid var(--line);color:var(--mute)}
+.tag.ot{background:#ff8a3d1f;border-color:#ff8a3d66;color:var(--ot)}
+.tag.risk{background:#ff4d6d24;border-color:#ff4d6d80;color:var(--bad)}
+.empty{padding:36px;text-align:center;color:var(--mute)}
+.log{font:12px/1.6 var(--mono);color:var(--mute);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;max-height:180px;overflow:auto;white-space:pre-wrap;margin-top:8px}
+.cmp{display:grid;grid-template-columns:1fr 1fr auto;gap:14px;align-items:end}
+@media(max-width:800px){.cmp{grid-template-columns:1fr}}
+.cmp label{font-size:12px;color:var(--mute);display:block;margin-bottom:4px;font-weight:600}
+.diffnote{font-size:12px;color:var(--mute)}
+.chg-old{color:var(--bad);text-decoration:line-through;opacity:.8}.chg-new{color:var(--ok)}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 18px;border-radius:10px;box-shadow:0 8px 30px #0006;opacity:0;pointer-events:none;transition:.25s;z-index:20}
+.toast.on{opacity:1}
+.legend{font-size:12px;color:var(--mute);margin-top:10px}
+.advsum{list-style:none;font:700 12px inherit;font-family:inherit;text-transform:uppercase;letter-spacing:1.4px;color:var(--accent);display:flex;align-items:center;gap:8px;padding:0}
+.advsum::-webkit-details-marker{display:none}
+.advsum::before{content:"▸";transition:transform .15s}
+details[open]>.advsum::before{transform:rotate(90deg)}
+.switch{display:flex;align-items:flex-start;gap:12px;cursor:pointer;user-select:none}
+.switch input{display:none}
+.switch .trk{flex:none;width:38px;height:22px;border-radius:99px;background:var(--line);position:relative;transition:.15s;margin-top:1px}
+.switch .trk::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.15s}
+.switch input:checked+.trk{background:var(--accent)}
+.switch input:checked+.trk::after{left:19px}
+.switch b{display:block;font-size:13px}.switch small{color:var(--mute);font-size:12px}
+[hidden]{display:none!important}
+.settings{max-width:760px;margin:0 auto}
+.group{border-top:1px solid var(--line);padding:14px 0}.group:first-of-type{border-top:0}
+.group input[type=text]{margin:8px 0 0 50px;width:calc(100% - 50px)}
+.link{background:none;border:0;padding:0;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline}
+.sc{display:inline-block;min-width:38px;text-align:center;font:700 12px var(--mono);padding:2px 8px;border-radius:6px;background:var(--panel2);color:var(--mute)}
+.sc.s2{background:#2dffa01f;color:var(--ok)}.sc.s3{background:#00e5ff22;color:var(--accent)}.sc.s4{background:#ffc23d1f;color:var(--warn)}.sc.s5{background:#ff4d6d24;color:var(--bad)}
+#tbl tbody tr{cursor:pointer}
+#drawerBg{position:fixed;inset:0;background:#0007;opacity:0;pointer-events:none;transition:.2s;z-index:30}
+#drawerBg.on{opacity:1;pointer-events:auto}
+#drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);background:var(--panel);border-left:1px solid var(--line);transform:translateX(100%);transition:.22s;z-index:31;display:flex;flex-direction:column;box-shadow:-10px 0 40px #0005}
+#drawer.on{transform:none}
+#drawer .dh{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+#drawer .dh h2{margin:0;font:700 18px var(--mono)}
+#drawer .db{padding:18px 20px;overflow:auto;flex:1}
+#drawer h4{margin:20px 0 8px;font-size:11.5px;text-transform:uppercase;letter-spacing:.8px;color:var(--mute)}
+#drawer h4:first-child{margin-top:0}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:6px 12px;font-size:13px}
+.kv dt{color:var(--mute)}.kv dd{margin:0;word-break:break-all}
+.kv dd.m{font-family:var(--mono);font-size:12px}
+.hdrs{width:100%;font:12px var(--mono)}.hdrs td{padding:4px 8px;border-top:1px solid var(--line);word-break:break-all}.hdrs td:first-child{color:var(--accent);white-space:nowrap;width:1%}
+.hdrs tr:hover td{background:none}
+pre.body{margin:0;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font:12px/1.5 var(--mono);max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:var(--mute)}
+.curl{display:flex;gap:8px;margin-top:14px}.curl code{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:12px var(--mono);overflow:auto;white-space:nowrap}
+
+
+
+.help{display:block;font-size:11.5px;line-height:1.35;color:var(--mute);margin-top:5px}
+.logo small{font:600 10.5px var(--mono);letter-spacing:1px;color:var(--mute);text-shadow:none;align-self:flex-end;margin-bottom:3px}
+#locked{position:fixed;inset:0;z-index:50;background:#03060cf5;display:grid;place-items:center;padding:24px}
+#locked .card{max-width:520px}
+#missWrap{margin-top:16px}#missWrap .tw{max-height:300px;margin-top:8px}
+.more{padding:12px;text-align:center}
+.tactics{display:flex;flex-wrap:wrap;gap:10px;margin:20px 0 14px}
+.tcard{background:var(--panel,transparent);border:1px solid var(--line);border-radius:6px;color:inherit;cursor:pointer;padding:9px 14px;min-width:132px;text-align:left;font:inherit}
+.tcard b{display:block;font-size:22px;color:var(--accent)}.tcard span{display:block;font-size:12.5px}.tcard small{display:block;font-size:11px;color:var(--mute)}
+.tcard.entry b{color:var(--bad)}.tcard.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.ffilters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}
+.ffilters input[type=text]{flex:1;min-width:220px;width:auto}.ffilters select{width:auto}
+#ftbl{font-size:12.5px}#ftbl td{vertical-align:top;padding-left:9px;padding-right:9px}#ftbl th{padding-left:9px;padding-right:9px;cursor:pointer}
+#ftbl tbody tr[data-i]{cursor:pointer}
+#ftbl .f-name,#ftbl .f-name a{min-width:128px}#ftbl .f-name a{white-space:nowrap}
+#ftbl .f-technique{min-width:190px}#ftbl .f-tactic{min-width:150px}#ftbl .f-access{min-width:132px}#ftbl .f-where{font-family:var(--mono);min-width:130px}
+#v-findings a{color:var(--accent)}#v-findings .tag{white-space:nowrap}#v-findings td.wide{white-space:normal;min-width:300px}
+.acc{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:2px 7px;font-size:11.5px;font-weight:600}
+.a-initial{border-color:var(--bad);color:var(--bad)}.a-lateral,.a-privesc,.a-credential{border-color:var(--ot);color:var(--ot)}
+.a-impact{border-color:var(--warn);color:var(--warn)}.a-unmapped{color:var(--mute)}
+#drawer p{margin:6px 0}
+.caveat{border-left:3px solid var(--warn);padding:4px 10px;font-size:13px;margin-top:6px}
+/* ── cyber theme ── */
+body{background:radial-gradient(1100px 520px at 85% -10%,#9d6bff1c,transparent 60%),radial-gradient(900px 480px at -5% 0%,#00e5ff17,transparent 60%),
+  linear-gradient(#00e5ff09 1px,transparent 1px) 0 0/32px 32px,linear-gradient(90deg,#00e5ff09 1px,transparent 1px) 0 0/32px 32px,var(--bg);
+  background-attachment:fixed;min-height:100vh}
+header{background:#070d18f2;border-bottom-color:#00e5ff40;box-shadow:0 1px 18px #00e5ff1f}
+.logo{font-family:var(--mono);text-transform:uppercase;letter-spacing:3px;text-shadow:var(--glow)}
+.logo i{border-radius:6px;color:var(--ink);box-shadow:var(--glow)}
+nav button,.btn,.chip,.pill,.advsum,th,.tile .l,.card h3,#drawer h4{font-family:var(--mono)}
+nav button{text-transform:uppercase;letter-spacing:1.2px;font-size:12.5px;border-radius:4px}
+nav button.on{color:var(--accent);background:#00e5ff12;box-shadow:inset 0 -2px 0 var(--accent),0 6px 14px -8px var(--accent)}
+.card{background:linear-gradient(180deg,#0c1524,var(--panel));box-shadow:0 0 0 1px #00e5ff08,0 12px 34px -18px #000}
+.card h3{color:var(--accent);letter-spacing:1.8px;font-size:12px}
+.card h3::before{content:"// ";color:var(--accent2)}
+textarea,input[type=text],input[type=number],select{background:#060b14;border-radius:4px}
+::placeholder{color:#56728f}
+.btn{border-radius:4px;letter-spacing:.3px}
+.btn:hover{box-shadow:var(--glow);color:var(--accent)}
+.btn:disabled:hover{box-shadow:none;color:var(--text);border-color:var(--line)}
+.btn.primary,.btn.primary:hover{color:var(--ink);text-transform:uppercase;letter-spacing:2px;font-weight:800;box-shadow:0 0 22px #00e5ff55}
+.btn.danger,.btn.danger:hover{color:#1d0208;text-transform:uppercase;letter-spacing:2px;font-weight:800;box-shadow:0 0 22px #ff4d6d66}
+.chip{border-radius:4px}
+.chip.on{color:var(--ink);box-shadow:var(--glow)}
+.switch input:checked+.trk{box-shadow:var(--glow)}
+.tile{background:#0d182a;border:1px solid var(--line);border-top:2px solid var(--accent);border-radius:4px}
+.tile.ok{border-top-color:var(--ok)}.tile.ot{border-top-color:var(--ot)}.tile.bad{border-top-color:var(--bad)}.tile.chg{border-top-color:var(--warn)}
+.tile .n{font-family:var(--mono)}
+.tile.ok .n{text-shadow:0 0 14px #2dffa066}.tile.ot .n{text-shadow:0 0 14px #ff8a3d66}.tile.new .n{text-shadow:var(--glow)}
+.bar{border-radius:2px;border:1px solid var(--line)}.bar>div{border-radius:0;box-shadow:var(--glow)}
+.pill{border:1px solid currentColor;border-radius:3px;text-transform:uppercase;letter-spacing:1px}
+.tw{background:var(--panel);border-color:var(--line);border-radius:4px}
+th{background:#0e1a2d;color:var(--accent);box-shadow:inset 0 -1px 0 #00e5ff55}
+tr:hover td{background:#00e5ff0f}
+#tbl tbody tr:hover td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+td a:hover{text-shadow:var(--glow)}
+.sc{border:1px solid currentColor;border-radius:3px}
+.sc.s2{box-shadow:0 0 8px #2dffa040}.sc.s4{box-shadow:0 0 8px #ffc23d33}.sc.s5{box-shadow:0 0 8px #ff4d6d4d}
+.tag{border-radius:3px}
+.log,pre.body,.curl code{background:#030610;color:#8fe9c6;border-radius:4px}
+#drawer{background:#080f1b;border-left-color:#00e5ff66;box-shadow:-14px 0 50px #00e5ff1f}
+.toast{border-color:#00e5ff66;box-shadow:var(--glow),0 8px 30px #000a;font-family:var(--mono)}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i>◎</i> WebScan <small>v__VERSION__</small></div>
+  <nav id="nav">
+    <button data-v="scan" class="on">Scan</button>
+    <button data-v="compare">Compare</button>
+    <button data-v="findings">Findings</button>
+    <button data-v="history">History</button>
+    <button data-v="settings">Settings</button>
+  </nav>
+  <div class="spacer"></div>
+  <button class="btn sm" id="quit" title="Stop the WebScan server">Quit</button>
+</header>
+
+<main>
+<!-- ───────────── SCAN ───────────── -->
+<section class="view on" id="v-scan">
+  <div class="grid">
+    <div class="stack">
+      <div class="card">
+        <h3>Scope</h3>
+        <p class="hint">One IP, CIDR or domain per line (e.g. <code>192.0.2.10</code>, <code>198.51.100.0/24</code>, <code>host.example.com</code>). Domains are resolved to their IPv4 address. Drop a file here or paste.</p>
+        <div class="drop" id="dropScope"><textarea id="scope" spellcheck="false" placeholder="198.51.100.0/24&#10;192.0.2.10&#10;host.example.com"></textarea></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="loadScope">Load file…</button><input type="file" id="fileScope" hidden></div>
+        <div class="est" id="est"></div>
+      </div>
+      <div class="card">
+        <h3>Exclusions <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span></h3>
+        <p class="hint">Bare number = any IP ending in .N · full IP · CIDR block.</p>
+        <div class="drop" id="dropExcl"><textarea id="excl" spellcheck="false" style="min-height:70px" placeholder="100&#10;192.0.2.200&#10;203.0.113.0/24"></textarea></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="loadExcl">Load file…</button><input type="file" id="fileExcl" hidden></div>
+      </div>
+      <div class="card">
+        <details><summary class="advsum">Advanced settings</summary>
+          <div class="adv">
+            <div><label>Parallel hosts</label><input type="number" id="threads" value="40" min="1" max="500"><small class="help">Hosts scanned at the same time. Lower it for fragile or slow networks.</small></div>
+            <div><label>Connect timeout (s)</label><input type="number" id="cto" value="1" min="1" max="30"><small class="help">Wait for a port to accept a connection. Raise it if open ports are missed.</small></div>
+            <div><label>HTTP timeout (s)</label><input type="number" id="hto" value="4" min="1" max="60"><small class="help">After connecting, longest silent wait for a web reply. Raise it for slow pages.</small></div>
+            <div class="full"><label>Web ports to probe <span class="diffnote">(defaults 80, 443, 8080, 8443 · use 8000/http or 8444/https to force a scheme)</span></label><input type="text" id="pweb" placeholder="80, 443, 8080, 8443"></div>
+            <div class="full"><label>Scan name (optional, added to the filename)</label><input type="text" id="sname" placeholder="e.g. plant-floor"></div>
+          </div>
+        </details>
+      </div>
+      <div class="card">
+        <label>Response codes to record</label>
+        <div class="chips" id="codes" style="flex-wrap:wrap;margin:6px 0">
+          <button type="button" class="chip on" data-c="200" title="Always recorded">200 OK</button>
+          <button type="button" class="chip" data-c="301">301</button>
+          <button type="button" class="chip" data-c="302">302</button>
+          <button type="button" class="chip" data-c="401">401</button>
+          <button type="button" class="chip" data-c="403">403</button>
+          <button type="button" class="chip" data-c="404">404</button>
+          <button type="button" class="chip" data-c="500">500</button>
+          <button type="button" class="chip" data-c="503">503</button>
+        </div>
+        <small class="diffnote">Click to select several. With "Show all web ports" off, a host that returns 200 on any port still wins.</small>
+        <label class="switch" style="margin-top:12px"><input type="checkbox" id="allports"><span class="trk"></span>
+          <span><b>Show all web ports</b><small>One result for each web port that responds with a selected code. Sends more requests to each host.</small></span></label>
+        <div class="diffnote" style="margin-top:14px"><span id="checkSummary"></span> <button type="button" class="link" id="toSettings">Change in Settings</button></div>
+      </div>
+      <button class="btn primary" id="go">▶ Start scan</button>
+    </div>
+
+    <div>
+      <div class="card" id="progCard">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px">
+          <h3 style="margin:0">Progress</h3><span class="pill" id="pill">Idle</span>
+        </div>
+        <div class="tiles">
+          <div class="tile"><div class="n" id="tChecked">0</div><div class="l">Hosts checked</div></div>
+          <div class="tile ok"><div class="n" id="tFound">0</div><div class="l">Web hosts</div></div>
+          <div class="tile new" title="Web results found. With Show all web ports on, one for each responding web port."><div class="n" id="tEndpoints">0</div><div class="l">Web endpoints</div></div>
+          <div class="tile ot" id="tOtTile" hidden><div class="n" id="tOt">0</div><div class="l">With OT ports</div></div>
+          <div class="tile"><div class="n" id="tRate">–</div><div class="l">Hosts / sec</div></div>
+          <div class="tile"><div class="n" id="tEta">–</div><div class="l">Time left</div></div>
+        </div>
+        <div class="bar" id="bar"><div id="barFill"></div></div>
+        <div class="status"><span id="stLeft">Ready</span><span id="stRight"></span></div>
+        <details id="logWrap" style="margin-top:8px"><summary>Activity log</summary><div class="log" id="log"></div></details>
+      </div>
+
+      <div class="toolbar">
+        <input type="text" id="q" placeholder="Search IP, title, server…">
+        <div class="chips" id="chips">
+          <button class="chip on" data-f="all">All</button>
+          <button class="chip" data-f="ot" id="chipOt" hidden>OT ports</button>
+          <button class="chip" data-f="risk" id="chipRisk">Telnet / FTP</button>
+        </div>
+        <div class="spacer"></div>
+        <span class="diffnote" id="rcount"></span>
+        <button class="btn sm" id="exportHtml" disabled title="Sortable table with screenshots">Export report</button> <button class="btn sm" id="exportXlsx" disabled title="Excel with sort/filter arrows">Export Excel</button> <button class="btn sm" id="exportCsv" disabled>Raw CSV</button>
+        <button class="btn sm" id="toCompare" disabled>Compare with…</button>
+      </div>
+      <div class="tw"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+      <div class="legend"><span id="legOt" hidden><span class="tag ot">502</span> OT / ICS port &nbsp; </span><span class="tag risk">23</span> cleartext service &nbsp; <span class="tag">22</span> other common port</div>
+      <details id="missWrap" hidden><summary id="missTitle"></summary>
+        <div class="diffnote" id="missNote" style="margin-top:6px"></div>
+        <div class="tw"><table><thead><tr><th>IP</th><th>Port</th><th>Tried as</th><th>Why there is no result</th></tr></thead><tbody id="missBody"></tbody></table></div></details>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── COMPARE ───────────── -->
+<section class="view" id="v-compare">
+  <div class="card">
+    <h3>Compare two scans</h3>
+    <p class="hint">Finds new hosts, dropped hosts, and hosts whose title / server / ports changed. Works on any file containing IPv4 addresses.</p>
+    <div class="cmp">
+      <div><label>Old scan</label><select id="selOld"></select><input type="file" id="upOld" hidden></div>
+      <div><label>New scan</label><select id="selNew"></select><input type="file" id="upNew" hidden></div>
+      <button class="btn primary" id="runDiff" style="width:auto">Compare</button>
+    </div>
+  </div>
+  <div id="diffOut" style="margin-top:20px"></div>
+</section>
+
+<section class="view" id="v-findings">
+  <div class="card">
+    <h3>Findings</h3>
+    <p class="hint">Possible CVEs and open ports from a saved scan, tied to MITRE ATT&amp;CK. Nothing is sent. <b>A match is not proof of a vulnerability, and no match does not mean a system is safe.</b> For CVEs, what it could give is WebScan's estimate from the CVSS score, not an official MITRE mapping, so read the description.</p>
+    <select id="selFind" aria-label="Scan to analyze" style="max-width:420px"></select>
+    <div class="diffnote" id="findDb" style="margin-top:8px"></div>
+  </div>
+  <div id="findMain" hidden>
+    <div class="tactics" id="tacticCards" role="group" aria-label="Filter by ATT&amp;CK tactic"></div>
+    <div class="ffilters">
+      <input type="text" id="fq" placeholder="Search CVE, software, address, technique..." aria-label="Search findings">
+      <select id="fAccess" aria-label="What it could give"></select>
+      <select id="fType" aria-label="Type"><option value="">CVEs and open ports</option><option value="cve">CVEs only</option><option value="exposure">Open ports and web only</option></select>
+      <label class="diffnote"><input type="checkbox" id="kevOnly"> Known exploited only</label>
+      <label class="diffnote"><input type="checkbox" id="clearOnly"> Hide doubtful</label>
+      <button class="btn sm" id="fClear">Clear filters</button>
+    </div>
+    <div class="ffilters">
+      <span class="diffnote" id="fCount" aria-live="polite"></span><span style="flex:1"></span>
+      <span class="diffnote">Export the table as shown:</span>
+      <button class="btn sm" data-fmt="xlsx">Excel</button>
+      <button class="btn sm" data-fmt="html">HTML report</button>
+      <button class="btn sm" data-fmt="csv">CSV</button>
+    </div>
+    <div class="tw"><table id="ftbl"><thead></thead><tbody></tbody></table></div>
+    <div id="findExtra"></div>
+  </div>
+  <div id="findOut" style="margin-top:20px"></div>
+</section>
+
+<!-- ───────────── HISTORY ───────────── -->
+<section class="view" id="v-history">
+  <div class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px">
+      <div><h3 style="margin:0">Saved scans</h3><p class="hint" style="margin:2px 0 0" id="histPath">Every scan is saved automatically.</p></div>
+      <button class="btn sm" id="openFolder">Open folder</button>
+    </div>
+    <div class="tw"><table id="hist"><thead><tr><th>Scan</th><th>Date</th><th>Hosts</th><th></th></tr></thead><tbody></tbody></table></div>
+  </div>
+</section>
+
+<!-- ───────────── SETTINGS ───────────── -->
+<section class="view" id="v-settings">
+  <div class="settings stack">
+    <div class="card">
+      <h3>What to check</h3>
+      <p class="hint">Extra port checks run only on hosts that already answered on a web port. They are plain TCP connects. A group that is off is not checked; its ports are contacted only if they are also in your web port list or in a group that is on. Changes apply to the next scan and are saved in this browser.</p>
+      <div id="groupList"></div>
+    </div>
+    <div class="card">
+      <h3>Service greetings</h3>
+      <label class="switch" style="margin-top:10px"><input type="checkbox" id="greetings"><span class="trk"></span>
+        <span><b>Record service greetings</b><small>Some services, such as SSH, FTP and mail, announce themselves when you connect. This listens for up to 2 seconds on open ports in the groups that are on, and sends nothing. Never used on ports in the OT list, or on ports already tried as web ports. Quiet open ports make the scan slower. A greeting is only what the service says about itself.</small></span></label>
+    </div>
+    <div class="card">
+      <h3>Screenshots</h3>
+      <label class="switch" style="margin-top:10px"><input type="checkbox" id="shots"><span class="trk"></span>
+        <span><b>Take screenshots</b><small>Captures a picture of every HTTP 200 result (needs Chrome or Edge). The browser loads the whole page, including its scripts and images, so this sends more requests and slows the scan.</small></span></label>
+    </div>
+    <div class="card">
+      <h3>Speed</h3>
+      <label for="perHost" class="diffnote">Port checks at once per host (1 to 10)</label>
+      <input type="number" id="perHost" min="1" max="10" value="1" style="max-width:120px;display:block;margin:6px 0">
+      <small class="diffnote">1 is the gentlest. Higher values finish sooner when ports do not answer, but open more connections to each device at once. Keep 1 for OT equipment and other fragile devices.</small>
+    </div>
+    <div class="row"><button class="btn" id="resetSettings">Reset settings to defaults</button></div>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+<div id="locked" hidden><div class="card"><h3>WebScan is locked</h3>
+<p>This page has no access to the running app. Open WebScan from its shortcut, or run it again, to get a new link. Links work once and expire quickly.</p>
+<p class="diffnote">Running from a terminal? Run <code>python webscan_app.py --no-browser</code> again and open the link it prints.</p></div></div>
+<div id="drawerBg"></div><aside id="drawer"><div class="dh"><div style="flex:1"><h2 id="dTitle"></h2><div id="dSub" class="diffnote"></div></div><button class="btn sm" id="dClose">Close ✕</button></div><div class="db" id="dBody"></div></aside>
+
+<script>
+let TOKEN="";
+const GROUPS=__GROUPS__;
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ipKey=ip=>ip.split(".").reduce((a,b)=>a*256+(+b),0);
+const lock=()=>{$("#locked").hidden=false};
+async function connect(){
+  const code=(location.hash.match(/^#launch=([0-9a-f.]+)$/)||[])[1];
+  if(location.hash)history.replaceState(null,"",location.pathname);   // keep the code out of history
+  if(code){
+    try{const r=await fetch("/api/session",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
+      if(r.ok)localStorage.setItem("webscan_token",(await r.json()).token)}catch{}
+  }
+  TOKEN=localStorage.getItem("webscan_token")||"";
+  let ok=false;
+  try{ok=!!TOKEN&&(await fetch("/api/status?rows=0&logs=0",{headers:{"X-Token":TOKEN}})).ok}catch{}
+  if(!ok)lock();
+  return ok;
+}
+addEventListener("hashchange",()=>{if(location.hash.startsWith("#launch="))location.reload()});
+async function api(path,body){
+  const r=await fetch(path,{method:body?"POST":"GET",headers:{"X-Token":TOKEN,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===403)lock();
+  if(!r.ok) throw new Error(j.error||r.statusText);
+  return j;
+}
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("on"),2600)}
+const fmtT=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${m}m`:m?`${m}m ${s%60}s`:`${s}s`};
+const fmtD=t=>new Date(t*1000).toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
+
+/* nav */
+function show(v){$$("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));$$(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));if(v==="compare"||v==="history")loadHistory();if(v==="findings")openFindings()}
+$$("nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
+$("#quit").onclick=async()=>{if(confirm("Quit WebScan? A running scan will be stopped.")){try{await api("/api/quit",{})}catch{}document.body.innerHTML='<div class="empty" style="margin-top:20vh"><h2>WebScan has stopped</h2>You can close this tab.</div>'}};
+
+/* file loading + drag/drop */
+function wireFile(btn,input,ta,drop){
+  const read=f=>f&&f.text().then(t=>{ta.value=t;ta.dispatchEvent(new Event("input"))});
+  $(btn).onclick=()=>$(input).click(); $(input).onchange=e=>read(e.target.files[0]);
+  const d=$(drop);
+  ["dragenter","dragover"].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add("over")}));
+  ["dragleave","drop"].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove("over")}));
+  d.addEventListener("drop",e=>read(e.dataTransfer.files[0]));
+}
+wireFile("#loadScope","#fileScope",$("#scope"),"#dropScope"); wireFile("#loadExcl","#fileExcl",$("#excl"),"#dropExcl");
+["scope","excl"].forEach(id=>{const k="webscan_"+id;$("#"+id).value=localStorage.getItem(k)||"";$("#"+id).addEventListener("input",()=>{localStorage.setItem(k,$("#"+id).value);est()})});
+
+const codeSel=()=>$$("#codes .chip.on").map(c=>+c.dataset.c);
+try{const sv=JSON.parse(localStorage.getItem("webscan_codes")||"[200]");$$("#codes .chip").forEach(c=>c.classList.toggle("on",c.dataset.c==="200"||sv.includes(+c.dataset.c)))}catch{}
+$$("#codes .chip").forEach(c=>c.onclick=()=>{if(c.dataset.c==="200")return;c.classList.toggle("on");localStorage.setItem("webscan_codes",JSON.stringify(codeSel()))});
+const pweb=$("#pweb");pweb.value=localStorage.getItem("webscan_pweb")||"";pweb.addEventListener("input",()=>localStorage.setItem("webscan_pweb",pweb.value));
+
+$("#allports").checked=localStorage.getItem("webscan_allports")==="1";$("#allports").onchange=e=>localStorage.setItem("webscan_allports",e.target.checked?"1":"0");
+
+/* settings: which extra things a scan checks */
+const OLD_PORT_KEYS={common:"webscan_pcom",ot:"webscan_pot"};   // keep port lists typed in earlier versions
+function defaultSettings(){
+  return{shots:false,greetings:false,per_host:1,groups:Object.fromEntries(GROUPS.map(g=>[g.id,{on:g.on,ports:""}]))};
+}
+function loadSettings(){
+  const d=defaultSettings();
+  let sv=null;try{sv=JSON.parse(localStorage.getItem("webscan_settings"))}catch{}
+  GROUPS.forEach(g=>{
+    const x=sv&&sv.groups&&sv.groups[g.id];
+    if(x)d.groups[g.id]={on:x.on===true,ports:String(x.ports||"")};
+    else if(OLD_PORT_KEYS[g.id])d.groups[g.id].ports=localStorage.getItem(OLD_PORT_KEYS[g.id])||"";
+  });
+  if(sv){d.greetings=sv.greetings===true;d.shots=sv.shots===true;d.per_host=Math.min(10,Math.max(1,parseInt(sv.per_host)||1))}
+  return d;
+}
+let settings=loadSettings();
+const saveSettings=()=>localStorage.setItem("webscan_settings",JSON.stringify(settings));
+const enabledGroups=()=>GROUPS.filter(g=>settings.groups[g.id].on&&(g.ports.length||settings.groups[g.id].ports.trim())).map(g=>g.id);
+function renderSummary(){
+  const on=GROUPS.filter(g=>enabledGroups().includes(g.id)).map(g=>g.label);
+  $("#checkSummary").textContent=`Extra checks: ${on.join(", ")||"none"} · Screenshots: ${settings.shots?"on":"off"}${settings.greetings?" · Greetings: on":""}.`;
+}
+function renderSettings(){
+  $("#groupList").innerHTML=GROUPS.map(g=>`<div class="group"><label class="switch"><input type="checkbox" data-g="${g.id}" ${settings.groups[g.id].on?"checked":""}><span class="trk"></span>
+    <span><b>${esc(g.label)}</b><small>${esc(g.help)}</small></span></label>
+    <input type="text" data-p="${g.id}" aria-label="${esc(g.label)} port list" value="${esc(settings.groups[g.id].ports)}" placeholder="${esc(g.ports.join(", ")||"e.g. 8008, 5000-5005")}"></div>`).join("");
+  $("#shots").checked=settings.shots;$("#greetings").checked=settings.greetings;$("#perHost").value=settings.per_host;
+}
+function settingsChanged(){saveSettings();renderSummary();renderRows()}
+$("#groupList").addEventListener("input",e=>{
+  const t=e.target;
+  if(t.dataset.g)settings.groups[t.dataset.g].on=t.checked;
+  if(t.dataset.p)settings.groups[t.dataset.p].ports=t.value;
+  settingsChanged();
+});
+$("#greetings").onchange=e=>{settings.greetings=e.target.checked;settingsChanged()};
+$("#shots").onchange=e=>{settings.shots=e.target.checked;settingsChanged()};
+$("#perHost").onchange=e=>{settings.per_host=Math.min(10,Math.max(1,parseInt(e.target.value)||1));e.target.value=settings.per_host;settingsChanged()};
+$("#resetSettings").onclick=()=>{["webscan_pcom","webscan_pot"].forEach(k=>localStorage.removeItem(k));settings=defaultSettings();renderSettings();settingsChanged();toast("Settings reset")};
+$("#toSettings").onclick=()=>show("settings");
+
+/* estimate */
+let estT,estOK=false,estN=0;
+function est(){
+  clearTimeout(estT);
+  estT=setTimeout(async()=>{
+    const scope=$("#scope").value.trim(), box=$("#est");
+    if(!scope){box.innerHTML="";estOK=false;return}
+    try{
+      const r=await api("/api/estimate",{scope:$("#scope").value,exclude:$("#excl").value});
+      estN=r.targets;estOK=r.targets>0;
+      let h=`<b>${r.targets.toLocaleString()}${r.capped?"+":""}</b> hosts to scan`;
+      if(r.excluded)h+=` · ${r.excluded.toLocaleString()} excluded`;
+      if(r.targets>65536)h+=` <span class="w">· large scope — this will take a while</span>`;
+      if(r.invalid.length)h+=`<br><span class="e">Invalid scope line(s): ${r.invalid.map(esc).join(", ")}</span>`;
+      if(r.bad_exclusions.length)h+=`<br><span class="e">Invalid exclusion(s): ${r.bad_exclusions.map(esc).join(", ")}</span>`;
+      if(!r.targets)h=`<span class="e">No valid targets in scope</span>`+(r.invalid.length?`<br>`+h.split("<br>").slice(1).join("<br>"):"");
+      box.innerHTML=h;
+    }catch(e){box.textContent=e.message}
+  },300);
+}
+
+/* scan state */
+let rows=[],rowNext=0,logNext=0,poll=null,sortK="ip",sortD=1,filt="all",curFile=null,lastState="idle";
+const RISK=new Set([21,23]);
+
+$("#go").onclick=async()=>{
+  if(lastState==="running"||lastState==="preparing"||lastState==="stopping"){
+    if(lastState!=="stopping"){await api("/api/stop",{});toast("Stopping… saving partial results")}return}
+  if(!estOK){toast("Add a valid scope first");return}
+  if(estN>65536&&!confirm(`That's ${estN.toLocaleString()} hosts. Continue?`))return;
+  rows=[];rowNext=0;logNext=0;clearMisses();rowLimit=ROW_STEP;scanGroups=enabledGroups();$("#log").textContent="";renderRows();
+  try{
+    const r=await api("/api/start",{scope:$("#scope").value,exclude:$("#excl").value,threads:$("#threads").value,conn_timeout:$("#cto").value,http_timeout:$("#hto").value,name:$("#sname").value,codes:codeSel(),shots:settings.shots,web_ports:pweb.value,groups:settings.groups,per_host:settings.per_host,greetings:settings.greetings,all_ports:$("#allports").checked});
+    curFile=r.filename;startPoll();
+  }catch(e){toast(e.message)}
+};
+function startPoll(){clearInterval(poll);poll=setInterval(tick,1000);tick()}
+let ticking=false;
+async function tick(){
+  if(ticking)return;ticking=true;   // a slow reply must not be fetched twice
+  let s;try{s=await api(`/api/status?rows=${rowNext}&logs=${logNext}&misses=${missNext}`)}catch{return}finally{ticking=false}
+  lastState=s.state; if(s.state==="idle"){setBtn();return}
+  const g=(s.groups||[]).join(" "),changed=scanGroups===null||scanGroups.join(" ")!==g;scanGroups=s.groups||[];
+  if(s.rows.length){rows.push(...s.rows);renderRows()}else if(changed)renderRows()
+  rowNext=s.row_next;
+  if(s.misses.length||s.miss_total!==missTotal){misses.push(...s.misses);missNext=s.miss_next;missTotal=s.miss_total;renderMisses()}
+  if(s.logs.length){const l=$("#log");l.textContent+=s.logs.join("\n")+"\n";l.scrollTop=l.scrollHeight}
+  logNext=s.log_next;curFile=s.filename;
+  const pct=s.total?Math.min(100,s.checked/s.total*100):0, rate=s.elapsed>2?s.checked/s.elapsed:0;
+  $("#tChecked").textContent=s.checked.toLocaleString();$("#tFound").textContent=s.found;$("#tOt").textContent=s.ot_hosts;
+  const live=["running","preparing","stopping"].includes(s.state);
+  $("#tRate").textContent=rate?rate.toFixed(rate<10?1:0):"–";
+  $("#tEta").textContent=live&&rate&&s.total?fmtT((s.total-s.checked)/rate):"–";
+  $("#barFill").style.width=pct+"%";$("#bar").classList.toggle("run",live);
+  const label={preparing:"Preparing",running:"Scanning",stopping:"Stopping",done:"Complete",stopped:"Stopped",error:"Error"}[s.state]||s.state;
+  const p=$("#pill");p.textContent=label;p.className="pill "+s.state;
+  $("#stLeft").textContent=`${s.checked.toLocaleString()} of ${s.total.toLocaleString()} hosts · ${pct.toFixed(pct<10?1:0)}%`;
+  $("#stRight").textContent=`Elapsed ${fmtT(s.elapsed)}`+(live?"":` · saved as ${s.filename}`);
+  setBtn();
+  if(!live){clearInterval(poll);poll=null;if(s.state==="done")toast(`Scan complete — ${s.found} web host(s)`)}
+}
+function setBtn(){
+  const b=$("#go"),live=["running","preparing","stopping"].includes(lastState);
+  b.className="btn "+(live?"danger":"primary");b.textContent=lastState==="stopping"?"Stopping…":live?"■ Stop scan":"▶ Start scan";b.disabled=lastState==="stopping";document.body.classList.toggle("scanning",live);
+  $("#exportCsv").disabled=$("#exportHtml").disabled=$("#exportXlsx").disabled=!rows.length;$("#toCompare").disabled=!curFile;
+}
+
+/* results table: port columns follow what the shown scan actually checked */
+let misses=[],missNext=0,missTotal=0;
+const MISS_SHOWN=500;
+function renderMisses(){
+  $("#missWrap").hidden=!missTotal;
+  $("#missTitle").textContent=`Web ports without a result (${missTotal.toLocaleString()})`;
+  const list=[...misses].sort((a,b)=>b.open-a.open||ipKey(a.ip)-ipKey(b.ip)||a.port-b.port).slice(0,MISS_SHOWN);
+  $("#missNote").textContent=(list.length<missTotal?`Showing ${list.length} of ${missTotal.toLocaleString()}, open ports first. `:"")+"Kept only until the next scan or restart; not saved or exported.";
+  $("#missBody").innerHTML=list.map(m=>`<tr><td class="ip">${esc(m.ip)}</td><td>${esc(m.port)}</td><td>${esc(m.scheme)}</td><td>${esc(m.reason)}</td></tr>`).join("");
+}
+const clearMisses=()=>{misses=[];missNext=0;missTotal=0;renderMisses()};
+let scanGroups=null;   // groups of the running or viewed scan; null = none yet, so follow Settings
+const checkedOf=r=>new Set(String(r.checked||"").split(" ").filter(Boolean));
+function viewGroups(){
+  const ids=new Set(scanGroups===null?enabledGroups():scanGroups);
+  new Set(rows.map(r=>r.checked||"")).forEach(c=>c.split(" ").forEach(g=>g&&ids.add(g)));   // few distinct values
+  return GROUPS.filter(g=>ids.has(g.id));
+}
+const shortLabel=g=>g.id==="ot"?"OT ports":g.label;
+const portList=s=>String(s||"").split(" ").filter(Boolean);
+const tagClass=(gid,p)=>gid==="ot"?"ot":RISK.has(+p)?"risk":"";
+const ports=(s,gid)=>{const N=(GROUPS.find(g=>g.id===gid)||{names:{}}).names;
+  return portList(s).map(p=>`<span class="tag ${tagClass(gid,p)}" title="${esc(N[p]||"")}">${esc(p)}</span>`).join("")};
+const notChecked='<span class="diffnote">not checked</span>';
+const groupCell=(r,g)=>checkedOf(r).has(g.id)?ports(r[g.id+"_ports"],g.id):notChecked;
+const safeUrl=u=>/^https?:\/\//i.test(u||"")?u:"";            // saved or uploaded files are untrusted
+const link=u=>safeUrl(u)?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`:esc(u||"")||"—";
+const sc=c=>c?`<span class="sc ${/^[1-5]/.test(c)?"s"+String(c)[0]:""}">${esc(c)}</span>`:"";
+const isRisk=r=>GROUPS.some(g=>g.id!=="ot"&&portList(r[g.id+"_ports"]).some(p=>RISK.has(+p)));
+$("#tbl thead").onclick=e=>{const th=e.target.closest("th[data-k]");if(!th)return;const k=th.dataset.k;sortD=sortK===k?-sortD:1;sortK=k;renderRows()};
+$("#q").oninput=renderRows;
+function setFilter(f){filt=f;$$("#chips .chip").forEach(x=>x.classList.toggle("on",x.dataset.f===f))}
+$$("#chips .chip").forEach(c=>c.onclick=()=>{setFilter(c.dataset.f);renderRows()});
+let shown=[];
+const ROW_STEP=1000;let rowLimit=ROW_STEP;
+function renderRows(){
+  const groups=viewGroups(),ids=groups.map(g=>g.id),hasOt=ids.includes("ot"),hasRisk=ids.some(i=>i!=="ot");
+  $("#tOtTile").hidden=$("#chipOt").hidden=$("#legOt").hidden=!hasOt;$("#chipRisk").hidden=!hasRisk;
+  if((filt==="ot"&&!hasOt)||(filt==="risk"&&!hasRisk))setFilter("all");
+  const cols=[["ip","IP"],["status","Status"],["url","URL"],["title","Title"],["server","Server"],...groups.map(g=>[g.id+"_ports",shortLabel(g)])];
+  if(!cols.some(c=>c[0]===sortK)){sortK="ip";sortD=1}
+  $("#tbl thead").innerHTML="<tr>"+cols.map(([k,l])=>`<th data-k="${k}">${esc(l)}<span class="ar">${k===sortK?(sortD>0?" ▲":" ▼"):""}</span></th>`).join("")+"</tr>";
+  const q=$("#q").value.toLowerCase();
+  const list=rows.filter(r=>(!q||[r.ip,r.title,r.server,r.url].join(" ").toLowerCase().includes(q))&&
+    (filt==="all"||(filt==="ot"&&+r.ot_count>0)||(filt==="risk"&&isRisk(r))));
+  const val=r=>sortK==="ip"?ipKey(r.ip):sortK==="status"?+r.status||0:String(r[sortK]??"").toLowerCase();
+  shown=list.map(r=>[val(r),r]).sort((a,b)=>(a[0]<b[0]?-1:a[0]>b[0]?1:0)*sortD).map(k=>k[1]);   // each key worked out once
+  $("#tbl tbody").innerHTML=list.length?shown.slice(0,rowLimit).map((r,i)=>`<tr data-i="${i}"><td class="ip">${esc(r.ip)}</td><td>${sc(r.status)}</td><td>${link(r.url)}</td><td>${esc(r.title)||'<span style="color:var(--mute)">—</span>'}</td><td>${esc(r.server)}</td>${groups.map(g=>`<td>${groupCell(r,g)}</td>`).join("")}</tr>`).join("")+(list.length>rowLimit?`<tr><td colspan="${cols.length}" class="more">Showing ${rowLimit.toLocaleString()} of ${list.length.toLocaleString()} rows. <button type="button" class="btn sm" id="moreRows">Show ${ROW_STEP.toLocaleString()} more</button></td></tr>`:""):`<tr><td colspan="${cols.length}" class="empty">${rows.length?"No hosts match the filter":"No results yet — start a scan or open one from History"}</td></tr>`;
+  $("#tEndpoints").textContent=rows.length;   // all rows, whatever the search or filter shows
+  $("#rcount").textContent=rows.length?`${list.length} of ${rows.length} ${new Set(rows.map(r=>r.ip)).size<rows.length?"results":"hosts"}`:"";
+  $("#exportCsv").disabled=$("#exportHtml").disabled=$("#exportXlsx").disabled=!rows.length;
+}
+$("#toCompare").onclick=async()=>{await loadHistory();$("#selNew").value=curFile;show("compare")};
+
+/* click a row → banner drawer */
+$("#tbl tbody").onclick=e=>{if(e.target.id==="moreRows"){rowLimit+=ROW_STEP;renderRows();return}if(e.target.closest("a"))return;const tr=e.target.closest("tr[data-i]");if(tr)openDrawer(shown[+tr.dataset.i])};
+const closeDrawer=()=>{$("#drawer").classList.remove("on");$("#drawerBg").classList.remove("on")};
+$("#dClose").onclick=closeDrawer;$("#drawerBg").onclick=closeDrawer;document.addEventListener("keydown",e=>e.key==="Escape"&&closeDrawer());
+const kv=(k,v,m)=>v?`<dt>${k}</dt><dd class="${m?"m":""}">${esc(v)}</dd>`:"";
+async function openDrawer(r){
+  const m=safeUrl(r.url).match(/^(https?):\/\/[^/:]+(?::(\d+))?/i);
+  if(!m)return;
+  const scheme=m[1].toLowerCase(),port=m[2]||(scheme==="https"?443:80);
+  $("#dTitle").textContent=r.ip;$("#dSub").textContent=r.url;
+  $("#drawer").classList.add("on");$("#drawerBg").classList.add("on");
+  const named=g=>{const l=portList(r[g.id+"_ports"]);return l.length?l.map(p=>`<span class="tag ${tagClass(g.id,p)}">${esc(p)}${g.names[p]?" · "+esc(g.names[p]):""}</span>`).join(""):'<span class="diffnote">none open</span>'};
+  const checks=GROUPS.filter(g=>checkedOf(r).has(g.id)).map(g=>`<dt>${esc(shortLabel(g))}</dt><dd>${named(g)}</dd>`).join("")
+    ||'<dt>Extra checks</dt><dd class="diffnote">none were on for this scan</dd>';
+  const greet=String(r.greetings||"").split(" | ").filter(Boolean);
+  const top0=`<h4>Scan result</h4><dl class="kv">${kv("Status",String(r.status||""))}${kv("Title",r.title)}${kv("Server",r.server)}${checks}${greet.length?`<dt>Greetings</dt><dd class="m">${greet.map(esc).join("<br>")}</dd>`:""}</dl>`;
+  const shotBox=`<h4>Screenshot</h4><div id="shotBox" class="diffnote">Loading…</div>`;
+  const top=top0+(+r.status===200?shotBox:"");
+  const curl=`curl -skI --max-time 5 ${r.url}`;
+  $("#dBody").innerHTML=top+`<h4>Live banner</h4><div class="diffnote">Fetching from ${esc(r.url)}…</div>`;
+  let b;try{b=await api(`/api/banner?ip=${encodeURIComponent(r.ip)}&port=${port}&scheme=${scheme}`)}catch(e){b={error:e.message}}
+  if(!$("#drawer").classList.contains("on")||$("#dSub").textContent!==r.url)return;
+  let h=top+`<h4>Live banner</h4>`;
+  if(b.error&&!b.status)h+=`<div class="diffnote" style="color:var(--bad)">Could not fetch: ${esc(b.error)}<br>The host may be offline or this is a saved scan.</div>`;
+  else{
+    h+=`<dl class="kv">${kv("Response",`${b.version} ${b.status} ${b.reason}`,true)}</dl>
+    <h4>Response headers</h4><table class="hdrs">${b.headers.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>`;
+    if(b.tls){const t=b.tls;h+=`<h4>TLS certificate</h4>`+(t.error&&!t.version?`<div class="diffnote">${esc(t.error)}</div>`:`<dl class="kv">${kv("Subject",t.subject)}${kv("Issuer",t.issuer)}${kv("Valid from",t.not_before)}${kv("Valid until",t.not_after)}${kv("Alt names",(t.san||[]).join(", "))}${kv("Protocol",t.version)}${kv("Cipher",t.cipher)}${kv("SHA-256",t.sha256,true)}</dl>`)}
+    h+=`<h4>Page start</h4><pre class="body">${esc(b.body)||"(empty body)"}</pre>`;
+  }
+  h+=`<div class="curl"><code>${esc(curl)}</code><button class="btn sm" id="cpCurl">Copy</button><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener" style="text-decoration:none">Open</a></div>`;
+  $("#dBody").innerHTML=h;
+  loadShot(r,port,scheme);
+  $("#cpCurl").onclick=()=>navigator.clipboard.writeText(curl).then(()=>toast("Copied"));
+}
+
+async function loadShot(r,port,scheme){
+  const box=$("#shotBox");if(!box)return;
+  const url=`/api/shot?scan=${encodeURIComponent(curFile||"")}&ip=${r.ip}&port=${port}&scheme=${scheme}`;
+  const get=async()=>{const x=await fetch(url,{headers:{"X-Token":TOKEN}});return x.ok?URL.createObjectURL(await x.blob()):null};
+  let u=await get();
+  if(!u){box.innerHTML=`No screenshot saved. <button class="btn sm" id="takeShot">Capture now</button>`;
+    $("#takeShot").onclick=async()=>{box.textContent="Capturing…";let er="";try{const j=await api("/api/shot-one",{scan:curFile,ip:r.ip,port,scheme});if(j&&!j.ok)er=j.browser?(j.error||"capture failed"):"no Chrome/Edge found"}catch{}u=await get();show2(u);if(er&&!u)box.innerHTML=`Capture failed: ${er}`};return}
+  show2(u);
+  function show2(u){const b=$("#shotBox");if(!b||$("#dSub").textContent!==r.url)return;
+    b.innerHTML=u?`<a href="${u}" target="_blank"><img src="${u}" style="width:100%;border:1px solid var(--line);border-radius:6px"></a>`:"Capture failed (is Chrome/Edge installed?)"}
+}
+
+/* downloads need the token — use fetch+blob */
+async function download(name){
+  const r=await fetch(`/api/download?name=${encodeURIComponent(name)}`,{headers:{"X-Token":TOKEN}});
+  const a=document.createElement("a");a.href=URL.createObjectURL(await r.blob());a.download=name;a.click();
+}
+$("#exportCsv").onclick=()=>curFile&&download(curFile);
+async function exportAs(fmt){if(!curFile)return;const r=await fetch(`/api/export?name=${encodeURIComponent(curFile)}&fmt=${fmt}`,{headers:{"X-Token":TOKEN}});
+  const a=document.createElement("a");a.href=URL.createObjectURL(await r.blob());a.download=curFile.replace(/\.csv$/,"")+(fmt==="xlsx"?".xlsx":"_report.html");a.click()}
+$("#exportHtml").onclick=()=>exportAs("html");$("#exportXlsx").onclick=()=>exportAs("xlsx");
+
+/* history */
+let hist=[];
+async function loadHistory(){
+  hist=await api("/api/history");
+  const opts=h=>hist.map(x=>`<option value="${esc(x.name)}">${esc(x.name)} (${x.hosts} hosts)</option>`).join("")+`<option value="__upload">Upload a file…</option>`;
+  ["Old","New"].forEach((k,i)=>{const s=$("#sel"+k),cur=s.value;s.innerHTML=opts();
+    s.value=cur&&[...s.options].some(o=>o.value===cur)?cur:(hist[i]?hist[i].name:"__upload")});
+  if(!$("#selOld").dataset.set&&hist.length>1){$("#selOld").value=hist[1].name;$("#selNew").value=hist[0].name}
+  $("#hist tbody").innerHTML=hist.length?hist.map(h=>`<tr><td class="ip">${esc(h.name)}</td><td>${fmtD(h.mtime)}</td><td>${h.hosts}</td><td style="text-align:right;white-space:nowrap">
+    <button class="btn sm" data-a="view" data-n="${esc(h.name)}">View</button>
+    <button class="btn sm" data-a="dl" data-n="${esc(h.name)}">Download</button>
+    <button class="btn sm" data-a="old" data-n="${esc(h.name)}">Use as old</button>
+    <button class="btn sm" data-a="del" data-n="${esc(h.name)}">Delete</button></td></tr>`).join(""):`<tr><td colspan="4" class="empty">No saved scans yet</td></tr>`;
+}
+$("#hist").onclick=async e=>{
+  const b=e.target.closest("button");if(!b)return;const n=b.dataset.n;
+  if(b.dataset.a==="view"){
+    if(["running","preparing","stopping"].includes(lastState)){toast("Wait for the running scan to finish");return}
+    rows=await api("/api/scan?name="+encodeURIComponent(n));rowNext=rows.length;curFile=n;scanGroups=[];clearMisses();rowLimit=ROW_STEP;renderRows();setBtn();show("scan");
+    $("#tFound").textContent=new Set(rows.map(r=>r.ip)).size;$("#tOt").textContent=new Set(rows.filter(r=>+r.ot_count>0).map(r=>r.ip)).size;
+    ["#tChecked","#tRate","#tEta"].forEach(i=>$(i).textContent="–");$("#barFill").style.width="0";$("#pill").textContent="Saved";$("#pill").className="pill";
+    $("#stLeft").textContent=`Viewing saved scan ${n}`;$("#stRight").textContent=""}
+  if(b.dataset.a==="dl")download(n);
+  if(b.dataset.a==="old"){$("#selOld").value=n;$("#selOld").dataset.set=1;show("compare")}
+  if(b.dataset.a==="del"&&confirm(`Delete ${n}?`)){await api("/api/delete",{name:n});loadHistory()}
+};
+$("#openFolder").onclick=async()=>{const r=await api("/api/open-folder",{});$("#histPath").textContent="Saved in "+r.path};
+
+/* findings */
+let lastFind=null,fShown=[];
+const F_STEP=200;let fLimit=F_STEP,fSortK="order",fSortD=1,fTactic="";
+// same columns, same order, as the exported tables
+const F_COLS=[["order","#"],["access","What it could give"],["tactic","ATT&CK tactic"],["technique","Technique"],["name","Finding"],["software","Software"],["where","Where"],["cvss","CVSS"],["epss","EPSS %"],["flags","Flags"]];
+async function openFindings(){
+  await loadHistory();
+  const s=$("#selFind"),keep=s.value;
+  s.innerHTML=hist.map(h=>`<option value="${esc(h.name)}">${esc(h.name)} (${h.hosts} hosts)</option>`).join("");
+  const has=n=>hist.some(h=>h.name===n);
+  s.value=has(curFile)?curFile:has(keep)?keep:(hist[0]?hist[0].name:"");
+  await loadFindings();
+}
+async function loadFindings(){
+  const n=$("#selFind").value,msg=t=>{$("#findOut").innerHTML=t};
+  lastFind=null;$("#findMain").hidden=true;$("#findDb").textContent="";
+  if(!n)return msg('<div class="empty">No saved scans yet</div>');
+  msg('<div class="empty">Checking…</div>');
+  let r;try{r=await api("/api/findings?name="+encodeURIComponent(n))}catch(e){return msg(`<div class="empty">${esc(e.message)}</div>`)}
+  if($("#selFind").value!==n)return;
+  if(!r.available)return msg('<div class="card">No vulnerability database was found. From the source folder, run <code>python tools/build_vulndb.py</code>.</div>');
+  msg("");lastFind=r;prepFindings(r);$("#findMain").hidden=false;
+  const m=r.db,age=Math.floor((Date.now()-Date.parse(m.built))/864e5);
+  $("#findDb").innerHTML=`Database built ${esc(m.built)} · ${(+m.cves).toLocaleString()} CVEs for ${r.products.length} products · ATT&amp;CK ${esc(m.attack_version)} · KEV ${esc(m.kev_version)} · EPSS ${esc(m.epss_date)}${age>30?` · <b style="color:var(--bad)">${age} days old: rebuild it, newer CVEs are missing</b>`:""}`;
+  const keep=$("#fAccess").value;
+  $("#fAccess").innerHTML='<option value="">Anything it could give</option>'+Object.entries(r.access).filter(([k])=>r.items.some(i=>i.access===k)).map(([k,v])=>`<option value="${esc(k)}">${esc(v)}</option>`).join("");
+  $("#fAccess").value=[...$("#fAccess").options].some(o=>o.value===keep)?keep:"";
+  if(fTactic&&fTactic!=="none"&&!r.tactics.some(t=>t.key===fTactic))fTactic="";
+  fLimit=F_STEP;renderFindExtra();renderFindings();
+}
+function prepFindings(r){
+  const tac=Object.fromEntries(r.tactics.map(t=>[t.key,t])),rank=Object.keys(r.access);
+  for(const i of r.items){
+    const places=r.locations[i.group];
+    i.flagList=[i.kev&&"known exploited",i.conditional&&"needs conditions",i.borderline&&"borderline version"].filter(Boolean);
+    i.tacticText=i.tactics.map(k=>`${tac[k].name} (${tac[k].id})`).join("; ");
+    i.techText=i.techniques.map(t=>`${t} ${r.techniques[t].name}`).join("; ");
+    i.whereText=places.join(", ");
+    i.search=[i.name,i.software,i.whereText,i.techText,i.tacticText,r.access[i.access],i.about,i.flagList.join(" ")].join(" ").toLowerCase();
+    i.sort={order:i.order,access:rank.indexOf(i.access),tactic:i.tactics.length?tac[i.tactics[0]].position:null,technique:i.techText||null,
+      name:i.name.toLowerCase(),software:i.software.toLowerCase()||null,where:places.length?ipKey(places[0].split(":")[0]):null,
+      cvss:i.cvss,epss:i.epss,flags:i.flagList.length?(i.kev?0:1):null};
+  }
+}
+function passes(i,skipTactic){
+  const q=$("#fq").value.trim().toLowerCase();
+  return(!q||i.search.includes(q))&&(!$("#fAccess").value||i.access===$("#fAccess").value)&&(!$("#fType").value||i.type===$("#fType").value)
+    &&(!$("#kevOnly").checked||i.kev)&&(!$("#clearOnly").checked||!(i.conditional||i.borderline||i.confidence==="low"))
+    &&(skipTactic||!fTactic||(fTactic==="none"?!i.tactics.length:i.tactics.includes(fTactic)));
+}
+const attackLink=(id,c,nameToo=true)=>(c.url.startsWith("https://attack.mitre.org/")?`<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(id)}</a>`:esc(id))+(nameToo?` <span class="diffnote">${esc(c.name)}</span>`:"");
+const cveId=id=>/^CVE-\d{4}-\d+$/.test(id)?`<a href="https://nvd.nist.gov/vuln/detail/${id}" target="_blank" rel="noopener">${id}</a>`:esc(id);
+const mark=(t,c)=>`<span class="tag ${c||""}">${esc(t)}</span>`;
+const dash='<span style="color:var(--mute)">—</span>';
+function renderFindings(){
+  const r=lastFind;if(!r)return;
+  // tactic cards count what the other filters leave, in ATT&CK's own order
+  const base=r.items.filter(i=>passes(i,true));
+  const card=(key,label,sub,n)=>`<button type="button" class="tcard${fTactic===key?" on":""}${key.endsWith(":initial-access")?" entry":""}" data-t="${esc(key)}" aria-pressed="${fTactic===key}"><b>${n.toLocaleString()}</b><span>${esc(label)}</span><small>${esc(sub)}</small></button>`;
+  const loose=base.filter(i=>!i.tactics.length).length;
+  $("#tacticCards").innerHTML=card("","All findings","",base.length)+r.tactics.map(t=>card(t.key,t.name,t.id,base.filter(i=>i.tactics.includes(t.key)).length)).join("")+(r.items.some(i=>!i.tactics.length)?card("none","Not mapped","needs review",loose):"");
+  const list=r.items.filter(i=>passes(i));
+  list.sort((a,b)=>{const x=a.sort[fSortK],y=b.sort[fSortK];
+    if(x==null||y==null)return(x==null)-(y==null)||a.order-b.order;      // blanks stay at the bottom
+    return(x<y?-1:x>y?1:0)*fSortD||a.order-b.order});
+  fShown=list;
+  $("#ftbl thead").innerHTML="<tr>"+F_COLS.map(([k,l])=>`<th data-k="${k}" aria-sort="${k===fSortK?(fSortD>0?"ascending":"descending"):"none"}">${esc(l)}<span class="ar">${k===fSortK?(fSortD>0?" ▲":" ▼"):""}</span></th>`).join("")+"</tr>";
+  const cell=i=>{const places=r.locations[i.group];
+    return[i.order,`<span class="acc a-${esc(i.access)}">${esc(r.access[i.access])}</span>`,
+    i.tactics.length?esc(i.tacticText).replace(/; /g,"<br>"):dash,
+    i.techniques.length?i.techniques.map(t=>attackLink(t,r.techniques[t])).join("<br>"):dash,
+    i.type==="cve"?cveId(i.name):esc(i.name),esc(i.software)||dash,
+    esc(places.slice(0,3).join(", "))+(places.length>3?` <span class="diffnote">+${(places.length-3).toLocaleString()} more</span>`:""),
+    i.cvss??dash,i.epss==null?dash:(i.epss*100).toFixed(1),i.flagList.map(f=>mark(f,f==="known exploited"?"risk":"")).join(" ")||dash]};
+  $("#ftbl tbody").innerHTML=list.length?list.slice(0,fLimit).map((i,n)=>`<tr data-i="${n}" tabindex="0">${cell(i).map((c,k)=>`<td class="f-${F_COLS[k][0]}">${c}</td>`).join("")}</tr>`).join("")+(list.length>fLimit?`<tr><td colspan="${F_COLS.length}" class="more">Showing ${fLimit.toLocaleString()} of ${list.length.toLocaleString()}. <button type="button" class="btn sm" id="moreFindings">Show ${F_STEP} more</button></td></tr>`:""):`<tr><td colspan="${F_COLS.length}" class="empty">${r.items.length?"No findings match the filters":"No findings. That does not show the systems are safe."}</td></tr>`;
+  $("#fCount").textContent=`${list.length.toLocaleString()} of ${r.items.length.toLocaleString()} findings · default order: highest CVSS, then highest EPSS · click a column to sort, a row for details`;
+  $$("[data-fmt]").forEach(b=>b.disabled=!list.length);
+}
+function openFinding(i){
+  const r=lastFind;$("#dTitle").textContent=i.name;$("#dSub").textContent=i.software||"Open port or web service";
+  const places=r.locations[i.group],tac=Object.fromEntries(r.tactics.map(t=>[t.key,t]));
+  $("#dBody").innerHTML=`<h4>What it could give</h4><p><span class="acc a-${esc(i.access)}">${esc(r.access[i.access])}</span></p><p>${esc(i.why)}</p>
+    ${i.type==="cve"?`<p class="diffnote">WebScan's estimate from the CVSS score, not an official MITRE or NVD mapping.</p><h4>Description (NVD)</h4><p>${esc(i.about)}</p><p>${cveId(i.name)}</p>`:""}
+    <h4>ATT&amp;CK</h4>${i.techniques.length?i.techniques.map(t=>`<p>${attackLink(t,r.techniques[t])}<br><span class="diffnote">Tactic: ${esc(r.techniques[t].tactics.map(k=>`${tac[k].name} (${tac[k].id})`).join(", "))}</span></p>`).join(""):'<p class="diffnote">No technique assigned. Read the description and decide.</p>'}
+    ${i.mitigations.length?`<h4>Mitigations to review</h4>${i.mitigations.map(m=>`<div>${attackLink(m,r.mitigations[m])}</div>`).join("")}`:""}
+    <h4>Details</h4><dl class="kv">${kv("Confidence",i.confidence)}${kv("CVSS",i.cvss==null?"":`${i.cvss} ${i.severity}`)}${kv("CVSS vector",i.vector,true)}${kv("EPSS",i.epss==null?"":(i.epss*100).toFixed(1)+"% chance of exploitation in 30 days")}${kv("Flags",i.flagList.join(", "))}${kv("Based on",i.evidence.join(" | "),true)}</dl>
+    <h4>Where (${places.length.toLocaleString()})</h4><pre class="body">${esc(places.slice(0,500).join("\n"))}${places.length>500?"\n… export to CSV for all":""}</pre>`;
+  $("#drawer").classList.add("on");$("#drawerBg").classList.add("on");$("#dBody").scrollTop=0;
+}
+function renderFindExtra(){
+  const r=lastFind;
+  const some=l=>esc(l.slice(0,8).join(", "))+(l.length>8?` <span class="diffnote">+${(l.length-8).toLocaleString()} more</span>`:"");
+  let h=`<div class="card" style="margin-top:20px"><details><summary><b>Software seen in banners (${r.versions.length})</b></summary><p class="hint">What the CVE matches are based on.</p>${r.versions.length?`<div class="tw"><table><thead><tr><th>Software</th><th>Confidence</th><th>Possible CVEs</th><th>Where</th><th>Based on and cautions</th></tr></thead><tbody>${r.versions.map(v=>`<tr><td><b>${esc(v.product)} ${esc(v.version)}</b></td><td>${esc(v.confidence)}</td><td>${v.compared?v.cve_count:"not compared"}</td><td class="m">${some(v.places)}</td><td class="wide"><code>${v.evidence.map(esc).join("</code><br><code>")}</code>${v.caveats.map(c=>`<div class="caveat">${esc(c)}</div>`).join("")}${v.compared&&!v.cve_count?'<div class="caveat">No CVE in this database matches that version. That does not show it is safe.</div>':""}</td></tr>`).join("")}</tbody></table></div>`:'<div class="empty">No recognised software version in this scan</div>'}</details></div>`;
+  if(r.unrecognised_count)h+=`<div class="card" style="margin-top:20px"><details><summary><b>Banners not checked for CVEs (${r.unrecognised_count.toLocaleString()})</b></summary><p class="hint">No recognised product and version. These were not checked${r.unrecognised_count>r.unrecognised.length?`; the first ${r.unrecognised.length} are listed`:""}.</p><div class="tw"><table><tbody>${r.unrecognised.map(x=>`<tr><td class="m">${esc(x.text)}</td><td class="m">${some(x.places)}</td></tr>`).join("")}</tbody></table></div></details></div>`;
+  h+=`<div class="diffnote" style="margin-top:14px">Checked products: ${esc(r.products.join(", "))}. This product uses data from the NVD API but is not endorsed or certified by the NVD. Known exploited list: CISA KEV. EPSS: FIRST.org. © The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation.</div>`;
+  $("#findExtra").innerHTML=h;
+}
+const refilter=()=>{fLimit=F_STEP;renderFindings()};
+$("#selFind").onchange=loadFindings;
+["#fAccess","#fType","#kevOnly","#clearOnly"].forEach(i=>$(i).onchange=refilter);
+$("#fq").oninput=refilter;
+$("#fClear").onclick=()=>{$("#fq").value="";$("#fAccess").value="";$("#fType").value="";$("#kevOnly").checked=false;$("#clearOnly").checked=false;fTactic="";fSortK="order";fSortD=1;refilter()};
+$("#tacticCards").onclick=e=>{const b=e.target.closest("button[data-t]");if(!b)return;fTactic=fTactic===b.dataset.t?"":b.dataset.t;refilter()};
+$("#ftbl thead").onclick=e=>{const th=e.target.closest("th");if(!th)return;const k=th.dataset.k;
+  if(fSortK===k)fSortD*=-1;else{fSortK=k;fSortD=(k==="cvss"||k==="epss")?-1:1}refilter()};
+$("#ftbl tbody").onclick=e=>{if(e.target.id==="moreFindings"){fLimit+=F_STEP;renderFindings();return}if(e.target.closest("a"))return;
+  const tr=e.target.closest("tr[data-i]");if(tr)openFinding(fShown[+tr.dataset.i])};
+$("#ftbl tbody").onkeydown=e=>{if(e.key==="Enter"&&e.target.matches("tr[data-i]"))openFinding(fShown[+e.target.dataset.i])};
+function filterNote(){
+  const parts=[`sorted by ${F_COLS.find(c=>c[0]===fSortK)[1]} ${fSortD>0?"ascending":"descending"}`];
+  if(fTactic)parts.push("tactic: "+(fTactic==="none"?"not mapped":lastFind.tactics.find(t=>t.key===fTactic).name));
+  if($("#fAccess").value)parts.push($("#fAccess").selectedOptions[0].textContent);
+  if($("#fType").value)parts.push($("#fType").selectedOptions[0].textContent);
+  if($("#kevOnly").checked)parts.push("known exploited only");
+  if($("#clearOnly").checked)parts.push("doubtful hidden");
+  if($("#fq").value.trim())parts.push(`search "${$("#fq").value.trim()}"`);
+  return parts.join("; ");
+}
+$$("[data-fmt]").forEach(b=>b.onclick=async()=>{
+  const n=$("#selFind").value,fmt=b.dataset.fmt;if(!lastFind||!fShown.length)return;
+  const x=await fetch("/api/findings-export",{method:"POST",headers:{"X-Token":TOKEN,"Content-Type":"application/json"},body:JSON.stringify({name:n,fmt,ids:fShown.map(i=>i.id),note:filterNote()})});
+  if(!x.ok){if(x.status===403)lock();toast("Export failed");return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(await x.blob());a.download=n.replace(/\.csv$/,"")+"_findings."+fmt;a.click();
+  toast(`Exported ${fShown.length.toLocaleString()} findings`)});
+
+/* compare */
+const uploads={};
+["Old","New"].forEach(k=>{
+  const sel=$("#sel"+k),up=$("#up"+k);
+  sel.onchange=()=>{sel.dataset.set=1;if(sel.value==="__upload")up.click()};
+  up.onchange=async e=>{const f=e.target.files[0];if(!f){return}uploads[k]={text:await f.text(),name:f.name};
+    const o=[...sel.options].find(o=>o.value==="__upload");o.textContent="Uploaded: "+f.name}
+});
+const side=k=>{const v=$("#sel"+k).value;if(v==="__upload"){if(!uploads[k])throw new Error(`Choose a file for the ${k.toLowerCase()} scan`);return{text:uploads[k].text}}return{history:v}};
+let lastDiff=null;
+$("#runDiff").onclick=async()=>{
+  try{
+    const r=await api("/api/diff",{old:side("Old"),new:side("New")});lastDiff=r;
+    const names={Old:$("#selOld").selectedOptions[0].textContent,New:$("#selNew").selectedOptions[0].textContent};
+    renderDiff(r);
+  }catch(e){toast(e.message)}
+};
+const FIELD={status:"status",url:"URL",title:"title",server:"server"};
+GROUPS.forEach(g=>FIELD[g.id+"_ports"]=shortLabel(g).toLowerCase());
+function renderDiff(d){
+  const tab=window._dt||"new";
+  const groups=GROUPS.filter(g=>d.groups.includes(g.id));
+  const noun=d.by_port?"web ports":"hosts";
+  const T=(c,n,l)=>`<div class="tile ${c}" style="cursor:pointer;${tab===l?"outline:2px solid var(--accent)":""}" data-t="${l}"><div class="n">${n}</div><div class="l">${{new:"New "+noun,dropped:"Dropped "+noun,changed:"Changed",unchanged:"Unchanged"}[l]}</div></div>`;
+  const mini=r=>`<tr><td class="ip">${esc(r.ip)}</td><td>${link(r.url)}</td><td>${esc(r.title||"")}</td><td>${esc(r.server||"")}</td>${groups.map(g=>`<td>${groupCell(r,g)}</td>`).join("")}</tr>`;
+  let body="";
+  if(tab==="changed"){
+    body=d.changed.length?`<tr><th>${d.by_port?"IP : port":"IP"}</th><th>What changed</th></tr>`+d.changed.map(c=>`<tr><td class="ip">${esc(c.ip)}</td><td>${c.fields.map(f=>`<div><b>${esc(FIELD[f]||f)}:</b> <span class="chg-old">${esc(c.old[f])||"(empty)"}</span> → <span class="chg-new">${esc(c.new[f])||"(empty)"}</span></div>`).join("")}</td></tr>`).join(""):`<tr><td class="empty">No ${noun} changed</td></tr>`;
+  }else if(tab==="unchanged"){body=`<tr><td class="empty">${d.unchanged} ${d.by_port?"web port(s)":"host(s)"} showed no differences in what both scans recorded.</td></tr>`}
+  else{const list=d[tab];body=list.length?`<tr>${["IP","URL","Title","Server",...groups.map(shortLabel)].map(h=>`<th>${esc(h)}</th>`).join("")}</tr>`+list.map(mini).join(""):`<tr><td class="empty">(none)</td></tr>`}
+  const skipped=GROUPS.filter(g=>d.not_compared.includes(g.id)).map(shortLabel);
+  $("#diffOut").innerHTML=`<div class="tiles">
+    <div class="tile"><div class="n">${d.old_count}</div><div class="l">Old scan ${noun}</div></div>
+    <div class="tile"><div class="n">${d.new_count}</div><div class="l">New scan ${noun}</div></div>
+    ${T("new",d.new.length,"new")}${T("bad",d.dropped.length,"dropped")}${T("chg",d.changed.length,"changed")}${T("ok",d.unchanged,"unchanged")}</div>
+    ${skipped.length?`<div class="diffnote" id="skipNote" style="color:var(--warn);margin-top:12px">Not compared, because only one scan checked them: ${esc(skipped.join(", "))}.</div>`:""}
+    <div class="toolbar"><span class="diffnote">Click a tile to switch list.</span><div class="spacer"></div><button class="btn sm" id="exDiff">Export diff CSV</button></div>
+    <div class="tw"><table>${body}</table></div>`;
+  $$("#diffOut [data-t]").forEach(t=>t.onclick=()=>{window._dt=t.dataset.t;renderDiff(d)});
+  $("#exDiff").onclick=()=>{
+    // a leading quote stops spreadsheet programs from running page titles as formulas
+    const q=v=>{let t=String(v??"");if(/^[=+\-@\t\r]/.test(t))t="'"+t;return`"${t.replace(/"/g,'""')}"`};
+    const out=[["change","ip","port","url","title","server",...groups.map(g=>g.id+"_ports")].join(",")];
+    const line=(kind,r)=>out.push([kind,r.ip,r.port,r.url,r.title,r.server,...groups.map(g=>checkedOf(r).has(g.id)?r[g.id+"_ports"]:"not checked")].map(q).join(","));
+    d.new.forEach(r=>line("NEW",r));d.dropped.forEach(r=>line("DROPPED",r));d.changed.forEach(c=>line("CHANGED",c.new));
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([out.join("\n")],{type:"text/csv"}));a.download="scan_diff.csv";a.click();
+  };
+}
+
+/* init */
+(async()=>{
+  renderSettings();renderSummary();renderRows();
+  if(!await connect())return;
+  est();
+  try{const s=await api("/api/status?rows=0&logs=0");if(s.state&&s.state!=="idle"){lastState=s.state;startPoll()}}catch{}
+  loadHistory();
+})();
+</script>
+</body>
+</html>

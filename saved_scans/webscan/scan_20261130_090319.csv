@@ -1,0 +1,11 @@
+ip,port,url,status,title,server,ot_ports,ot_count,common_ports,remote_ports,database_ports,custom_ports,checked
+127.0.0.1,80,http://127.0.0.1:80,200,Main Website,BaseHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common
+127.0.0.1,81,http://127.0.0.1:81,200,Admin Panel,BaseHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common
+127.0.0.1,3000,http://127.0.0.1:3000,200,Dev App,BaseHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common
+127.0.0.1,5000,http://127.0.0.1:5000,200,API Service,BaseHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common
+127.0.0.1,8001,http://127.0.0.1:8001,401,Unauthorized,BaseHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common
+127.0.0.1,8008,http://127.0.0.1:8008,403,Forbidden,BaseHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common
+127.0.0.1,8080,http://127.0.0.1:8080,200,Test Pages,SimpleHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common
+127.0.0.1,8081,http://127.0.0.1:8081,404,Not Found,BaseHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common
+127.0.0.1,8888,http://127.0.0.1:8888,500,Server Error,BaseHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common
+127.0.0.1,9000,http://127.0.0.1:9000,200,Monitoring Dashboard,BaseHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common

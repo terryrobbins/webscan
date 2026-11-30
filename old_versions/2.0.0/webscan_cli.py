@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Run a WebScan scan from the terminal. Only scan systems you are authorized to test.
+
+    python webscan_cli.py 192.0.2.10
+    python webscan_cli.py -s scope.txt -e exclude.txt --all-ports --codes 200,401,403 -o results.csv
+
+Scans are also saved to the normal scans folder, so they show up in History.
+"""
+import argparse
+import shutil
+import sys
+import threading
+import time
+from pathlib import Path
+
+from webscan_config import CHECK_GROUPS, GROUP_IDS, MAX_PER_HOST, SCANS_DIR, VERSION
+from webscan_job import ScanJob, parse_groups
+from webscan_results import host_count
+from webscan_targets import estimate, parse_web_ports
+
+MAX_UNCONFIRMED = 65536
+
+
+def printable(text):
+    """Text from scanned hosts must not be able to send control codes to the terminal."""
+    return "".join(c if c.isprintable() else "?" for c in str(text))
+
+
+def build_parser():
+    default_on = ",".join(g["id"] for g in CHECK_GROUPS if g["on"])
+    p = argparse.ArgumentParser(prog="webscan_cli.py", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("targets", nargs="*", help="IP, CIDR or domain")
+    p.add_argument("-s", "--scope-file", help="file with one target per line")
+    p.add_argument("-e", "--exclude-file", help="file of exclusions")
+    p.add_argument("--web-ports", default="", help='e.g. "80,443,8000/https" (default 80,443,8080,8443)')
+    p.add_argument("--codes", default="200", help="HTTP status codes to record; 200 is always on")
+    p.add_argument("--all-ports", action="store_true", help="one result per responding web port")
+    p.add_argument("--checks", default=default_on,
+                   help=f"extra port groups: {', '.join(GROUP_IDS)}, or none (default {default_on})")
+    p.add_argument("--ports", action="append", default=[], metavar="GROUP=LIST",
+                   help="replace a group's port list, e.g. custom=8008,5000-5005")
+    p.add_argument("-p", "--threads", type=int, default=40, help="parallel hosts, 1-500 (default 40)")
+    p.add_argument("-c", "--connect-timeout", type=int, default=1, help="seconds, 1-30 (default 1)")
+    p.add_argument("-m", "--http-timeout", type=int, default=4, help="seconds, 1-60 (default 4)")
+    p.add_argument("--per-host", type=int, default=1, help=f"port checks at once per host, 1-{MAX_PER_HOST}")
+    p.add_argument("--greetings", action="store_true", help="listen for service greetings (never on OT ports)")
+    p.add_argument("--screenshots", action="store_true", help="needs Chrome, Edge or Chromium")
+    p.add_argument("--show-misses", action="store_true", help="list web ports that gave no result, and why")
+    p.add_argument("--name", default="", help="added to the saved file name")
+    p.add_argument("-o", "--output", help="also copy the CSV to this path")
+    p.add_argument("--yes", action="store_true", help=f"confirm scans over {MAX_UNCONFIRMED} targets")
+    p.add_argument("--version", action="version", version=f"WebScan {VERSION}")
+    return p
+
+
+def make_job(args, parser):
+    """Check the arguments and return a ScanJob. Exits with a message if they are wrong."""
+    def read(path):
+        try:
+            return Path(path).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as e:
+            parser.error(f"cannot read {path}: {e}")
+
+    scope = "\n".join(args.targets + ([read(args.scope_file)] if args.scope_file else []))
+    exclude = read(args.exclude_file) if args.exclude_file else ""
+    wanted = [] if args.checks.strip().lower() == "none" else [c.strip().lower() for c in args.checks.split(",") if c.strip()]
+    lists = {}
+    for item in args.ports:
+        group, sep, ports = item.partition("=")
+        if not sep or group not in GROUP_IDS:
+            parser.error(f"--ports needs GROUP=LIST with GROUP one of {', '.join(GROUP_IDS)}")
+        lists[group] = ports
+    unknown = [c for c in wanted if c not in GROUP_IDS]
+    if unknown:
+        parser.error("unknown check group: " + ", ".join(unknown))
+    unused = [g for g in lists if g not in wanted]
+    if unused:
+        parser.error("--ports was given for a group that is not in --checks: " + ", ".join(unused))
+    groups, bad = parse_groups({g: {"on": g in wanted, "ports": lists.get(g, "")} for g in GROUP_IDS})
+    web, bad_web = parse_web_ports(args.web_ports)
+    if bad or bad_web:
+        parser.error("invalid port(s): " + ", ".join(bad_web + bad))
+    try:
+        codes = sorted({200} | {int(c) for c in args.codes.split(",") if c.strip()})
+    except ValueError:
+        parser.error("--codes must be numbers separated by commas")
+    if any(not 100 <= c <= 599 for c in codes):
+        parser.error("--codes must be between 100 and 599")
+    limits = (("--threads", args.threads, 500), ("--connect-timeout", args.connect_timeout, 30),
+              ("--http-timeout", args.http_timeout, 60), ("--per-host", args.per_host, MAX_PER_HOST))
+    for name, value, high in limits:
+        if not 1 <= value <= high:
+            parser.error(f"{name} must be 1-{high}")
+    info = estimate(scope, exclude)
+    if info["invalid"] or info["bad_exclusions"]:     # a mistyped exclusion must never be skipped
+        parser.error("invalid scope or exclusion line(s): " + ", ".join(info["invalid"] + info["bad_exclusions"]))
+    if not info["targets"]:
+        parser.error("no targets: give an IP, CIDR or domain, or --scope-file")
+    if info["targets"] > MAX_UNCONFIRMED and not args.yes:
+        parser.error(f"{info['targets']:,} targets; add --yes if you really mean it")
+    return ScanJob(scope, exclude, args.threads, args.connect_timeout, args.http_timeout, args.name,
+                   codes, web, groups, args.screenshots, args.all_ports, args.per_host, args.greetings)
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    job = make_job(args, parser)
+    SCANS_DIR.mkdir(parents=True, exist_ok=True)
+    worker = threading.Thread(target=job.run, daemon=True)
+    worker.start()
+    shown = 0
+
+    def show_logs():
+        nonlocal shown
+        lines = job.logs[shown:]
+        shown += len(lines)
+        for line in lines:
+            print(printable(line), flush=True)
+
+    while worker.is_alive():
+        try:
+            time.sleep(0.2)
+            show_logs()
+        except KeyboardInterrupt:
+            if not job.stop.is_set():
+                print("Stopping: finishing hosts that already have results…", flush=True)
+                job.stop.set()
+    show_logs()
+    if args.show_misses and job.misses:
+        print("\nWeb ports without a result:")
+        for m in job.misses:
+            print(printable(f"  {m['ip']}:{m['port']} ({m['scheme']})  {m['reason']}"))
+        if job.miss_total > len(job.misses):
+            print(f"  … {job.miss_total - len(job.misses)} more not listed")
+    saved = SCANS_DIR / job.filename
+    print(f"\n{host_count(job.rows)} web host(s), {len(job.rows)} web endpoint(s). Saved: {saved}")
+    if args.output:
+        try:
+            shutil.copyfile(saved, args.output)
+            print(f"Copied to {args.output}")
+        except OSError as e:
+            print(f"Could not copy to {args.output}: {e}", file=sys.stderr)
+            return 1
+    return {"done": 0, "stopped": 130}.get(job.state, 1)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

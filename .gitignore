@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+build/
+dist*/
+*.spec
+*.exe
+*.log
+# a half-built vulnerability database
+*.sqlite.new
+# scan results, screenshots and the local access key must never be committed
+*.csv
+*.xlsx
+*_report.html
+*_shots/
+instance.json
+# keys and certificates
+*.pem
+*.key
+.env
+
+# deliberately kept in this repository
+!release/*.exe
+!saved_scans/**

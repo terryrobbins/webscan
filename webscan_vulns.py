@@ -1,0 +1,369 @@
+"""Possible vulnerabilities and ATT&CK codes for saved scan results.
+
+Works only on what a scan already collected (Server headers, greetings, open ports) and
+the local database. It sends nothing. A version in a banner does not prove a system is
+vulnerable, and finding nothing does not prove it is safe.
+"""
+import re
+import sqlite3
+import sys
+from pathlib import Path
+
+from webscan_config import DATA_DIR, GROUP_IDS
+from webscan_products import ACCESS, ACCESS_ORDER, OT_RULE, PRODUCTS, RULES, VENDOR_BUILD, WEB_RULE
+from webscan_results import checked_groups, ip_key
+
+DB_NAME = "vulndb.sqlite"
+SCHEMA_VERSION = "2"
+
+_PATTERNS = [(pid, re.compile(p, re.I)) for pid, spec in PRODUCTS.items() for p in spec[2]]
+_VENDOR = re.compile(VENDOR_BUILD, re.I)
+_PRE = ("alpha", "beta", "rc", "pre", "dev", "milestone", "m", "snapshot")
+
+
+# database
+
+def candidates():
+    here = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return [DATA_DIR / DB_NAME, here / DB_NAME]
+
+
+def _open(path):
+    db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
+    try:
+        meta = dict(db.execute("SELECT key, value FROM meta"))
+        if meta.get("schema") != SCHEMA_VERSION:
+            raise sqlite3.DatabaseError("different database format")
+    except sqlite3.Error:
+        db.close()
+        raise
+    return db, meta
+
+
+def open_db(paths=None):
+    """(connection, meta) for the most recently built usable database, or None."""
+    best = None
+    for path in paths if paths is not None else candidates():
+        if not Path(path).is_file():
+            continue
+        try:
+            db, meta = _open(path)
+        except sqlite3.Error:
+            continue
+        meta["path"] = str(path)
+        if best is None or meta.get("built", "") > best[1].get("built", ""):
+            if best:
+                best[0].close()
+            best = (db, meta)
+        else:
+            db.close()
+    return best
+
+
+# versions
+
+def version_key(v):
+    """Sortable form: (release numbers, phase, suffix). 1.1.1 < 1.1.1k, 9.0-rc1 < 9.0."""
+    v = str(v).lower()
+    m = re.match(r"\d+(?:\.\d+)*", v)
+    if not m:
+        return (), 0, ()
+    release = [int(x) for x in m.group(0).split(".")]
+    while len(release) > 1 and release[-1] == 0:
+        release.pop()
+    words = re.findall(r"\d+|[a-z]+", v[m.end():])
+    phase = 0 if not words else -1 if words[0] in _PRE else 1
+    return tuple(release), phase, tuple((0, int(w)) if w.isdigit() else (1, w) for w in words)
+
+
+def in_range(version, exact, start_inc, start_exc, end_inc, end_exc):
+    v = version_key(version)
+    if exact is not None:
+        return v == version_key(exact)
+    return not ((start_inc and v < version_key(start_inc)) or (start_exc and v <= version_key(start_exc))
+                or (end_inc and v > version_key(end_inc)) or (end_exc and v >= version_key(end_exc)))
+
+
+def match_range(product, version, bounds):
+    """'yes', 'borderline' or None."""
+    strict = in_range(version, *bounds)
+    base = re.match(r"(.*?\d)p\d+$", version)
+    if product == "openssh" and base and not any(b and re.search(r"\d-?p\d", b) for b in bounds):
+        # NVD often leaves out the portable "pN". If that changes the answer, say so.
+        loose = in_range(base.group(1), *bounds)
+        if strict != loose:
+            return "borderline"
+    return "yes" if strict else None
+
+
+# banners
+
+def identify(text):
+    """[(product id, version)] named in a Server header or greeting."""
+    found = {}
+    for pid, pattern in _PATTERNS:
+        m = pattern.search(text)
+        if m:
+            found.setdefault(pid, m.group(1).lower().rstrip("."))
+    return list(found.items())
+
+
+def evidence_of(row):
+    """[(port, 'web' or 'service', source label, text)] collected by the scan."""
+    out = []
+    if row.get("server"):
+        out.append((str(row.get("port", "")), "web", "Server header", str(row["server"])[:300]))
+    for part in str(row.get("greetings", "")).split(" | "):
+        port, sep, text = part.partition(": ")
+        if sep and port.isdigit():
+            out.append((port, "service", "greeting", text[:300]))
+    return out
+
+
+def cve_matches(db, product, version):
+    by_cve = {}
+    for cve, *bounds, conditional in db.execute(
+            "SELECT cve, exact, start_inc, start_exc, end_inc, end_exc, conditional FROM ranges WHERE product=?", (product,)):
+        how = match_range(product, version, bounds)
+        if how:
+            # keep the least doubtful of the ranges that match
+            doubt = (how == "borderline", bool(conditional))
+            by_cve[cve] = min(by_cve.get(cve, doubt), doubt)
+    out = []
+    for cve, (borderline, conditional) in by_cve.items():
+        r = db.execute("SELECT summary, cvss, severity, vector, cwe, published, status, kev, kev_added, epss, "
+                       "epss_percentile FROM cves WHERE id=?", (cve,)).fetchone()
+        if r:
+            out.append({"id": cve, "summary": r[0], "cvss": r[1], "severity": r[2], "vector": r[3], "cwe": r[4],
+                        "published": r[5], "status": r[6], "kev": bool(r[7]), "kev_added": r[8], "epss": r[9],
+                        "epss_percentile": r[10], "conditional": conditional, "borderline": borderline,
+                        "network": "AV:N" in (r[3] or "")})
+    # Known exploited first; doubtful ones after clear ones; then likelihood and severity
+    out.sort(key=lambda c: (not c["kev"], c["borderline"] or c["conditional"], -(c["epss"] or 0), -(c["cvss"] or 0), c["id"]))
+    return out
+
+
+# what could it give an attacker?
+
+# OpenSSH's CVEs cover the client tools as well as the server, and the score cannot tell them apart
+_CLIENT_ONLY = re.compile(r"only on the client side", re.I)
+_CLIENT_TOOL = re.compile(r"\b(scp|ssh-agent|ssh-add|ssh-keyscan|ssh-keygen|ssh client|OpenSSH client|client[- ]side)\b"
+                          r"|\b(?:in )?ssh in OpenSSH\b|\b(?:ssh|scp|sftp)\(1\)", re.I)
+_SERVER = re.compile(r"\bsshd\b|\bssh server\b", re.I)
+
+
+def looks_client_side(pid, summary):
+    """True when an OpenSSH description points at a client tool rather than the server seen."""
+    if pid != "openssh":
+        return False
+    return bool(_CLIENT_ONLY.search(summary) or (_CLIENT_TOOL.search(summary) and not _SERVER.search(summary)))
+
+
+def vector_parts(vector):
+    return dict(p.split(":", 1) for p in str(vector).split("/") if ":" in p)
+
+
+def access_of(vector):
+    """(category, reason) estimated from a CVSS vector. When the score does not show what an
+    attacker would gain, the answer is "unmapped" rather than a guess."""
+    m = vector_parts(vector)
+    if "AV" not in m:
+        return "unmapped", "NVD gives no score to judge from."
+    old = "Au" in m                                   # CVSS version 2
+    v4 = str(vector).startswith("CVSS:4")
+    c, i, a = (m.get(k, "N") for k in (("VC", "VI", "VA") if v4 else ("C", "I", "A")))
+    full = "C" if old else "H"
+    needs_login = m.get("Au" if old else "PR", "N") != "N"
+    needs_user = m.get("UI", "N") != "N"
+    reach = m["AV"]
+    if c == "N" and i == "N":
+        if a != "N" and reach in ("N", "A") and not needs_user:
+            return "impact", "The score shows only an effect on availability."
+        return "unmapped", "The score shows no effect on data or control that fits a mapping."
+    if needs_user:
+        return "unmapped", "It needs a user to do something, so check how it would be reached."
+    if not (c == full and i == full):
+        if reach == "L" and (c == full or i == full) and not old:
+            return "privesc", "Local access, with a high effect on data or control."
+        if old:
+            return "unmapped", "Only an older (version 2) score, too coarse to say what an attacker gains."
+        return "unmapped", "The score shows data exposure or tampering, not control of the system."
+    if reach == "L":
+        return "privesc", "Needs local access, then gives high control."
+    if reach == "N" and not needs_login:
+        return "initial", ("Over the network, no sign-in or user action, high effect on data and control. "
+                           "Initial access if an outsider can reach it.")
+    if reach in ("N", "A"):
+        why = "an account" if needs_login else "a position on the same network segment"
+        return "lateral", f"Needs {why}, then gives high control."
+    return "unmapped", "Needs physical access."
+
+
+# findings
+
+def _places(found):
+    ordered = sorted(found, key=lambda p: (ip_key(p[0]), int(p[1]) if p[1].isdigit() else 0))
+    return [f"{ip}:{port}" for ip, port in ordered]
+
+
+def _versions(db, rows):
+    groups, unknown = {}, {}
+    for row in rows:
+        for port, kind, source, text in evidence_of(row):
+            found = identify(text)
+            if not found:
+                unknown.setdefault(text, set()).add((row["ip"], port))
+            for pid, version in found:
+                vendor = bool(_VENDOR.search(text))
+                g = groups.setdefault((pid, version, vendor, kind), {"at": set(), "evidence": set(), "marks": set()})
+                if vendor:
+                    g["marks"].add(_VENDOR.search(text).group(0))
+                g["at"].add((row["ip"], port))
+                if len(g["evidence"]) < 5:
+                    g["evidence"].add(f"{source}: {text}")
+    out, cache = [], {}
+    for (pid, version, vendor, kind), g in groups.items():
+        name, _, _, min_parts, note = PRODUCTS[pid]
+        precise = len(re.match(r"\d+(?:\.\d+)*", version).group(0).split(".")) >= min_parts
+        if (pid, version) not in cache:
+            cache[pid, version] = cve_matches(db, pid, version) if precise else []
+        cves = cache[pid, version]
+        caveats = [note] if note else []
+        if not precise:
+            caveats.append("The version is not precise enough to compare, so no CVEs were matched.")
+        if vendor:
+            seen = ", ".join(f'"{m}"' for m in sorted(g["marks"]))
+            caveats.append(f"Vendor build (the banner contains {seen}). Fixes may be included without a new "
+                           "version number, so check the vendor's advisories.")
+        out.append({"key": f"{pid}|{version}|{int(vendor)}|{kind}", "product": name, "version": version,
+                    "confidence": "low" if vendor or note else "medium", "compared": precise, "caveats": caveats,
+                    "evidence": sorted(g["evidence"]), "places": _places(g["at"]), "cve_count": len(cves),
+                    "kev_count": sum(c["kev"] for c in cves), "cves": cves})
+    out.sort(key=lambda f: (-f["kev_count"], f["product"], f["version"]))
+    listed = [{"text": t, "places": _places(at)} for t, at in sorted(unknown.items())[:50]]
+    return out, listed, len(unknown)
+
+
+def _exposures(db, rows):
+    hits = {}
+    for row in rows:
+        ip = row["ip"]
+        if row.get("url"):
+            hits.setdefault("web", set()).add((ip, str(row.get("port", ""))))
+        for g in checked_groups(row) & set(GROUP_IDS):
+            for port in str(row.get(f"{g}_ports", "")).split():
+                if g == "ot":
+                    hits.setdefault("ot", set()).add((ip, port))
+                for rule in RULES:
+                    if port.isdigit() and int(port) in rule["ports"]:
+                        hits.setdefault(rule["id"], set()).add((ip, port))
+    return [(rule, _places(hits[rule["id"]])) for rule in [OT_RULE, *RULES, WEB_RULE] if rule["id"] in hits]
+
+
+class _Codes:
+    """The T codes, M codes and tactics the findings actually use."""
+
+    def __init__(self, db):
+        self.db = db
+        self.techniques, self.mitigations, self.used_tactics = {}, {}, set()
+        self.tactics = {f"{d}:{s}": {"key": f"{d}:{s}", "id": i, "name": n + (" (ICS)" if d == "ics" else ""),
+                                     "position": pos}
+                        for d, s, i, n, pos in db.execute("SELECT domain, shortname, id, name, position FROM tactics")}
+
+    def _row(self, sql, code):
+        r = self.db.execute(sql, (code,)).fetchone()
+        return r or ("", "", "", "")
+
+    @staticmethod
+    def _url(url):
+        return url if str(url).startswith("https://attack.mitre.org/") else ""
+
+    def technique(self, code):
+        if code not in self.techniques:
+            name, url, domain, tactics = self._row("SELECT name, url, domain, tactics FROM techniques WHERE id=?", code)
+            keys = [k for k in (f"{domain}:{s.strip()}" for s in str(tactics).split(",")) if k in self.tactics]
+            self.techniques[code] = {"name": name, "url": self._url(url), "tactics": keys}
+        self.used_tactics.update(self.techniques[code]["tactics"])
+        return code
+
+    def mitigation(self, code):
+        if code not in self.mitigations:
+            r = self.db.execute("SELECT name, url FROM mitigations WHERE id=?", (code,)).fetchone() or ("", "")
+            self.mitigations[code] = {"name": r[0], "url": self._url(r[1])}
+        return code
+
+    def tactics_of(self, techniques):
+        keys = dict.fromkeys(k for t in techniques for k in self.techniques[t]["tactics"])
+        return sorted(keys, key=lambda k: self.tactics[k]["position"])
+
+
+def _item(codes, ident, kind, access, pairs, **extra):
+    techniques = [codes.technique(t) for t, _ in pairs]
+    mitigations = list(dict.fromkeys(codes.mitigation(m) for _, ms in pairs for m in ms))
+    return {"id": ident, "type": kind, "access": access, "techniques": techniques, "mitigations": mitigations,
+            "tactics": codes.tactics_of(techniques), **extra}
+
+
+def default_order(item):
+    """Highest CVSS first, then highest EPSS. Items with no score (open ports) come last."""
+    cvss, epss = item["cvss"], item["epss"]
+    return (cvss is None, -(cvss or 0), epss is None, -(epss or 0),
+            ACCESS_ORDER.index(item["access"]), not item["kev"], item["name"], item["software"])
+
+
+def _items(codes, versions, exposures):
+    """One flat, sortable list. "group" points into locations, so each address list is stored once."""
+    items, locations = [], []
+    for ver in versions:
+        locations.append(ver["places"])
+        for cve in ver["cves"]:
+            access, why = access_of(cve["vector"])
+            if looks_client_side(ver["key"].split("|")[0], cve["summary"]):
+                access, why = "unmapped", ("The description points to an OpenSSH client tool, not the server that "
+                                           "was seen. Check whether that client is used on the machine.")
+            items.append(_item(
+                codes, f"cve|{ver['key']}|{cve['id']}", "cve", access, ACCESS[access]["techniques"],
+                name=cve["id"], software=f"{ver['product']} {ver['version']}", about=cve["summary"], why=why,
+                group=len(locations) - 1, count=len(ver["places"]), confidence=ver["confidence"],
+                evidence=ver["evidence"], cvss=cve["cvss"], severity=cve["severity"], vector=cve["vector"],
+                epss=cve["epss"], kev=cve["kev"], conditional=cve["conditional"], borderline=cve["borderline"]))
+    for rule, places in exposures:
+        codes.technique(rule["technique"])
+        tactics = [k.split(":", 1)[1] for k in codes.techniques[rule["technique"]]["tactics"]]
+        access = ("initial" if "initial-access" in tactics else "lateral" if "lateral-movement" in tactics
+                  else "credential" if "credential-access" in tactics else "unmapped")
+        why = rule.get("needs") or "Based on the port number only; the service on it was not confirmed."
+        locations.append(places)
+        items.append(_item(
+            codes, f"exposure|{rule['id']}", "exposure", access, [(rule["technique"], rule["mitigations"])],
+            name=rule["title"], software="", about=rule["title"], why=why, group=len(locations) - 1,
+            count=len(places), confidence="port only" if rule["id"] != "web" else "web reply", evidence=[],
+            cvss=None, severity="", vector="", epss=None, kev=False, conditional=False, borderline=False))
+    items.sort(key=default_order)
+    for n, item in enumerate(items, 1):
+        item["order"] = n
+    return items, locations
+
+
+def analyze(rows, paths=None):
+    """Findings for a list of scan rows."""
+    opened = open_db(paths)
+    if not opened:
+        return {"available": False, "db": None, "items": [], "locations": [], "versions": [], "tactics": [],
+                "techniques": {}, "mitigations": {}, "unrecognised": [], "unrecognised_count": 0}
+    db, meta = opened
+    try:
+        versions, unknown, unknown_count = _versions(db, rows)
+        codes = _Codes(db)
+        items, locations = _items(codes, versions, _exposures(db, rows))
+        meta["cves"] = db.execute("SELECT COUNT(*) FROM cves").fetchone()[0]
+        for ver in versions:
+            del ver["cves"]
+        tactics = sorted((codes.tactics[k] for k in codes.used_tactics), key=lambda t: t["position"])
+        return {"available": True, "db": meta, "items": items, "locations": locations, "versions": versions,
+                "tactics": tactics, "techniques": codes.techniques, "mitigations": codes.mitigations,
+                "access": {k: spec["label"] for k, spec in ACCESS.items()},
+                "unrecognised": unknown, "unrecognised_count": unknown_count,
+                "products": sorted(spec[0] for spec in PRODUCTS.values())}
+    finally:
+        db.close()

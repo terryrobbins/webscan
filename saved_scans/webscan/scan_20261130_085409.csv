@@ -1,0 +1,3 @@
+ip,port,url,status,title,server,ot_ports,ot_count,common_ports,remote_ports,database_ports,custom_ports,checked
+127.0.0.1,80,http://127.0.0.1:80,200,Main Website,BaseHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common
+127.0.0.1,8080,http://127.0.0.1:8080,200,Test Pages,SimpleHTTP/0.6 Python/3.12.10,,,22 80 445,,,,common

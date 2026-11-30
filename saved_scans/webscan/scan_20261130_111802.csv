@@ -1,0 +1,13 @@
+ip,port,url,status,title,server,ot_ports,ot_count,common_ports,remote_ports,database_ports,custom_ports,greetings,checked
+127.0.0.1,18101,http://127.0.0.1:18101,200,DECOY (not vulnerable),Apache/2.4.49 (Unix),,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18102,http://127.0.0.1:18102,200,DECOY (not vulnerable),Apache/2.4.51 (Unix),,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18103,http://127.0.0.1:18103,200,DECOY (not vulnerable),nginx/1.18.0,,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18104,http://127.0.0.1:18104,200,DECOY (not vulnerable),nginx/1.21.0,,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18105,http://127.0.0.1:18105,200,DECOY (not vulnerable),OpenSSL/1.0.1f,,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18106,http://127.0.0.1:18106,200,DECOY (not vulnerable),OpenSSL/1.0.1g,,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18107,http://127.0.0.1:18107,200,DECOY (not vulnerable),PHP/8.1.0,,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18108,http://127.0.0.1:18108,200,DECOY (not vulnerable),PHP/8.1.29,,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18109,http://127.0.0.1:18109,200,DECOY (not vulnerable),Apache/2.4,,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18110,http://127.0.0.1:18110,200,DECOY (not vulnerable),nginx,,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18111,http://127.0.0.1:18111,200,DECOY (not vulnerable),MysteryServer/9.9,,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common
+127.0.0.1,18112,http://127.0.0.1:18112,200,DECOY (not vulnerable),Apache-Coyote/1.1,,,22 80 445,,,,22: SSH-2.0-OpenSSH_for_Windows_9.5,common

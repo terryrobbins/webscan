@@ -6,24 +6,34 @@ A browser-based tool for finding web hosts during authorized network assessments
 
 ## Install
 
-Ready-made programs are in `release/` and need no Python. Screenshots of web pages also need Chrome, Edge or Chromium; everything else works without them.
+Download the program for your computer. It needs no Python. All downloads are also on the [Releases page](https://github.com/terryrobbins/webscan/releases/latest).
+
+| | WebScan | Demo (safe practice targets on your own computer) |
+|---|---|---|
+| **Windows** | [WebScan.exe](https://github.com/terryrobbins/webscan/releases/latest/download/WebScan.exe) | [WebScanDemo.exe](https://github.com/terryrobbins/webscan/releases/latest/download/WebScanDemo.exe) |
+| **Linux** (Kali, Debian, Ubuntu and others) | [WebScan-linux](https://github.com/terryrobbins/webscan/releases/latest/download/WebScan-linux) | [WebScanDemo-linux](https://github.com/terryrobbins/webscan/releases/latest/download/WebScanDemo-linux) |
+
+Screenshots of web pages also need Chrome, Edge or Chromium; everything else works without them.
 
 ### Windows
 
-1. Download `release/WebScan.exe` (and `release/WebScanDemo.exe` for the demo), or clone the repo.
-2. Double-click `WebScan.exe`. It opens WebScan in your browser.
+Double-click `WebScan.exe`. It opens WebScan in your browser.
 
 The programs are unsigned, so Windows SmartScreen may warn before the first run. On a managed computer, get IT approval instead of working around a block.
 
 ### Linux (Kali, Debian, Ubuntu and others)
 
-    git clone https://github.com/terryrobbins/webscan.git
-    cd webscan
-    chmod +x release/*-linux               # only needed after downloading a ZIP instead
-    ./release/WebScan-linux                # opens your browser
-    ./release/WebScanDemo-linux            # the demo
+A downloaded file is not runnable until you allow it:
 
-For screenshots: `sudo apt install chromium`. The Linux programs are rebuilt automatically when the source changes on `main`.
+    chmod +x WebScan-linux
+    ./WebScan-linux                        # opens your browser
+
+Or from a terminal, in one go:
+
+    curl -LO https://github.com/terryrobbins/webscan/releases/latest/download/WebScan-linux
+    chmod +x WebScan-linux && ./WebScan-linux
+
+For screenshots: `sudo apt install chromium`. The same programs are also in this repo's `release/` folder.
 
 ### macOS (or any system, from source)
 

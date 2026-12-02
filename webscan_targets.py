@@ -15,6 +15,7 @@ def clean_line(raw):
 
 
 def _clean_lines(text):
+    """Non-empty scope lines with comments and spaces removed."""
     for raw in (text or "").splitlines():
         line = clean_line(raw)
         if line:
@@ -22,6 +23,7 @@ def _clean_lines(text):
 
 
 def parse_exclusions(text):
+    """Exclusions as (last octets, addresses, ranges, bad lines)."""
     octets, ips, nets, bad = set(), set(), [], []
     for line in _clean_lines(text):
         try:
@@ -38,6 +40,7 @@ def parse_exclusions(text):
 
 
 def is_excluded(n, excl):
+    """True if address number n is excluded."""
     octets, ips, ranges, _ = excl
     if (n & 255) in octets or n in ips:
         return True
@@ -54,6 +57,7 @@ OT_PORTS = frozenset(p for g in CHECK_GROUPS if g["id"] == "ot" for p in g["port
 
 
 def valid_name(name):
+    """True if the text is a usable host name and not just numbers."""
     return bool(HOST_RE.match(name)) and not re.fullmatch(r"[\d.]+", name)
 
 
@@ -88,6 +92,7 @@ FOUND_HEADING = re.compile(r"^[ \t]*# \*\.([A-Za-z0-9_.-]+): \d+ subdomain\(s\) 
 
 
 def found_heading(domain, count):
+    """The comment line placed above the subdomains found for *.domain."""
     return f"# *.{domain}: {count} subdomain(s) found. Delete any you are not authorized to scan."
 
 
@@ -163,6 +168,7 @@ def _parse_scope(scope_text, stats):
     """Yield (first, last, name, port, scheme) for each usable scope line. name is "" for an
     IP or CIDR. port and scheme are None when the line did not give a port."""
     def invalid(text):
+        """Note a scope line that could not be read."""
         if stats is not None:
             stats.setdefault("invalid", []).append(text)
 
@@ -286,6 +292,7 @@ def redirect_destination(url, scope_text, excl, web):
 
 
 def estimate(scope_text, excl_text, cap=5_000_000):
+    """How many targets the scope makes after exclusions (counting stops at cap), with any problems."""
     excl = parse_exclusions(excl_text)
     stats = {"excluded": 0}
     count = 0

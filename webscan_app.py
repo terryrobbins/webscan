@@ -64,6 +64,7 @@ def parse_codes(v):
 
 
 def load_side(spec):
+    """Read one side of a comparison: a saved scan from History, or pasted CSV text."""
     if "history" in spec:
         p = (SCANS_DIR / Path(spec["history"]).name)
         return parse_scan_rows(p.read_text(encoding="utf-8", errors="replace"))
@@ -80,6 +81,7 @@ SERVER = None
 
 
 def history_list():
+    """Saved scans, newest first, with their host count and whether they can be resumed."""
     items = []
     for p in sorted(SCANS_DIR.glob("*.csv"), key=lambda p: p.stat().st_mtime, reverse=True):
         try:
@@ -93,16 +95,20 @@ def history_list():
 
 
 class Handler(BaseHTTPRequestHandler):
+    """Serves the WebScan page and its API to this computer only."""
     server_version = "WebScan"
 
     def log_message(self, *a):
+        """Keep the console quiet."""
         pass
 
     def _host_ok(self):
+        """True if the request was addressed to 127.0.0.1 or localhost (blocks DNS rebinding)."""
         host = (self.headers.get("Host") or "").split(":")[0]
         return host in ("127.0.0.1", "localhost")
 
     def _send(self, code, body, ctype="application/json", extra=None):
+        """Send a response with security headers and no caching."""
         data = body if isinstance(body, bytes) else body.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text") or "json" in ctype else ""))
@@ -117,12 +123,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _json(self, obj, code=200):
+        """Send an object as JSON."""
         self._send(code, json.dumps(obj))
 
     def _authed(self):
+        """True if the request is local and carries this session's token."""
         return self._host_ok() and secrets.compare_digest(self.headers.get("X-Token", "").encode(), ACCESS.token.encode())
 
     def do_GET(self):
+        """The page itself, and the read-only API calls (status, banners, history, reports and exports)."""
         if not self._host_ok():
             return self._send(403, "forbidden", "text/plain")
         u = urlparse(self.path)
@@ -278,6 +287,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, data, ctype, {"Content-Disposition": f'attachment; filename="{stem}{ending}"'})
 
     def do_POST(self):
+        """API calls that start, stop or change something, or need a request body."""
         global JOB
         if self._host_ok() and self.path == "/api/session":
             return self._trade_code()
@@ -381,6 +391,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
+    """WebScan's web server, one thread per request."""
     # Windows would otherwise let a second program bind a port that is already in use
     allow_reuse_address = os.name != "nt"
 
@@ -409,6 +420,7 @@ def bind():
 
 
 def main():
+    """Start WebScan (or reopen the copy already running), print the link and serve until Quit."""
     global SERVER, PORT
     # Clicking the shortcut again reopens the running copy instead of starting a hidden second one
     running = webscan_auth.find_running()
@@ -439,6 +451,7 @@ def main():
 
 
 def _load_ui():
+    """Read ui.html from beside this file, or from inside the built program."""
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
     return (base / "ui.html").read_text(encoding="utf-8")
 

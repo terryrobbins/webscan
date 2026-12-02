@@ -48,6 +48,7 @@ def resolve_all(name):
 
 
 def under(name, base):
+    """True if name is a valid subdomain of base."""
     return name.endswith("." + base) and valid_name(name)
 
 

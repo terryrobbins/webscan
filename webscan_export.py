@@ -62,6 +62,7 @@ document.getElementById('q').oninput=e=>{const q=e.target.value.toLowerCase();
 
 
 def build_html_report(name, rows, columns, shot_dir):
+    """A standalone HTML report of the results with screenshots built in, sortable and filterable."""
     esc = html.escape
     columns, rows = report_table(rows, columns)
     trs = []
@@ -120,12 +121,14 @@ def _workbook(sheets):
     od = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
     def cell(ref, v, numeric, style):
+        """One spreadsheet cell: a number if it is one, otherwise text."""
         sv = XML_BAD.sub("", str("" if v is None else v))[:32767]   # control characters or a longer
         if numeric and re.fullmatch(r"\d+(\.\d+)?", sv):               # cell would make it unreadable
             return f'<c r="{ref}" s="{style}"><v>{sv}</v></c>'
         return f'<c r="{ref}" s="{style}" t="inlineStr"><is><t>{xesc(sv)}</t></is></c>'
 
     def sheet_xml(headings, rows, numeric, widths, highlight=None):
+        """One worksheet: heading row, banded rows, column widths and a filter."""
         body = ['<row r="1">' + "".join(cell(f"{_col(i)}1", h, False, 1) for i, h in enumerate(headings)) + "</row>"]
         for n, r in enumerate(rows, 2):
             band = 3 if n % 2 else 2
@@ -188,6 +191,7 @@ NOTICES = ("This product uses data from the NVD API but is not endorsed or certi
 
 
 def flags_of(item):
+    """The warning words for a finding: known exploited, needs conditions, borderline version."""
     return [text for text, on in (("known exploited", item["kev"]), ("needs conditions", item["conditional"]),
                                   ("borderline version", item["borderline"])) if on]
 
@@ -217,11 +221,13 @@ def select_findings(result, ids=None):
 
 
 def _safe_cell(v):
+    """Make a value safe for a spreadsheet, so a banner cannot become a formula."""
     s = str(v)
     return "'" + s if s[:1] in "=+-@\t\r" else s      # banners are untrusted: no spreadsheet formulas
 
 
 def findings_csv(result, items):
+    """The findings as CSV."""
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow([h for h, _ in FINDING_COLUMNS])
@@ -231,6 +237,7 @@ def findings_csv(result, items):
 
 
 def _about(result, name, items, note):
+    """The About rows for an export: scan, filters, database versions and caveats."""
     meta = result["db"] or {}
     return [("Scan", name), ("Findings in this export", f"{len(items)} of {len(result['items'])}"),
             ("Filters and sort", note or "none"),
@@ -241,6 +248,7 @@ def _about(result, name, items, note):
 
 
 def findings_xlsx(result, items, name, note=""):
+    """The findings as an Excel workbook, with an About sheet."""
     headings = [h for h, _ in FINDING_COLUMNS]
     return _workbook([
         ("Findings", headings, [finding_cells(result, i, limit=200) for i in items],
@@ -255,6 +263,7 @@ td:nth-child(5),td:nth-child(7){min-width:130px}.wrap{overflow-x:auto}
 
 
 def findings_html(result, items, name, note=""):
+    """The findings as a standalone HTML page, with a count per ATT&CK tactic."""
     esc = lambda v: html.escape(str(v))
     heads = "".join(f"<th>{esc(h)}</th>" for h, _ in FINDING_COLUMNS)
     trs = []

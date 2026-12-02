@@ -36,11 +36,13 @@ def _ips(places):
 
 
 def _scan_time(name):
+    """The date and time from a scan's file name, or 'unknown'."""
     m = re.search(r"scan_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})", name)
     return f"{m[1]}-{m[2]}-{m[3]} {m[4]}:{m[5]}" if m else "unknown"
 
 
 def _systems(n):
+    """'1 system' or 'n systems'."""
     return f"{n} system" + ("" if n == 1 else "s")
 
 
@@ -60,6 +62,7 @@ def _issues(rows, result):
     other = [v for v in versions if v not in exploited and v not in serious and v["cves"]]
 
     def software_issue(level, vers, headline, why, action):
+        """Add an issue for vulnerable software, if any versions qualify."""
         if vers:
             issues.append({"level": level, "headline": headline, "why": why, "action": action, "kind": "software",
                            "systems": _ips([p for v in vers for p in v["places"]]), "software": vers})
@@ -79,6 +82,7 @@ def _issues(rows, result):
     exposures = {i["id"].split("|", 1)[1]: i for i in result["items"] if i["type"] == "exposure"}
 
     def exposure_issue(level, ids, headline, why, action):
+        """Add an issue for risky open services, if any were found."""
         found = [exposures[i] for i in ids if i in exposures]
         if found:
             places = [p for i in found for p in result["locations"][i["group"]]]
@@ -114,10 +118,12 @@ def _issues(rows, result):
 
 
 def webscan_vulns_login(row):
+    """True if the result was recognised as a login page."""
     return "Login page" in str(row.get("category", ""))
 
 
 def _overall(issues):
+    """The report's overall level: that of the worst issue, or Low if there are none."""
     return issues[0]["level"] if issues else "Low"
 
 
@@ -144,6 +150,7 @@ html.dark button.print{background:#21262d;color:#e6edf3;border:1px solid #30363d
 
 
 def _head(title, name, result, audience, rows):
+    """The top of a report: title, print button, and the scan and preparer details."""
     db = result.get("db") or {}
     built = db.get("built", "not available")
     return (f'<!doctype html><html lang="en"><meta charset="utf-8"><title>{esc(title)} - {esc(name)}</title>'
@@ -157,6 +164,7 @@ def _head(title, name, result, audience, rows):
 
 
 def _limits(result):
+    """The section on what the assessment did not cover."""
     db = (result.get("db") or {}).get("built", "unknown")
     return ("<h2>What this assessment did not cover</h2><ul>"
             "<li>It saw only what answered from the place the scan ran, at the time it ran. Systems behind a firewall, "
@@ -170,6 +178,7 @@ def _limits(result):
 
 
 def _stats(rows, issues):
+    """The row of headline numbers."""
     exploited = next((i for i in issues if i["kind"] == "software" and i["level"] == "High"), None)
     remote = {ip for i in issues if i["kind"] == "exposure" for ip in i["systems"]}
     cells = [(len({r["ip"] for r in rows}), "systems with web services"), (len(rows), "web services found"),
@@ -179,6 +188,7 @@ def _stats(rows, issues):
 
 
 def executive(name, rows, result):
+    """The executive summary report as HTML: overall level, top issues and next steps."""
     issues, _ = _issues(rows, result)
     level = _overall(issues)
     out = [_head("Network exposure assessment: executive summary", name, result, "executive", rows)]
@@ -205,6 +215,7 @@ def executive(name, rows, result):
 
 
 def _cve_row(c, desc=False):
+    """One CVE as a table row, linked to NVD."""
     cid = esc(c["name"])
     link = f'<a href="https://nvd.nist.gov/vuln/detail/{cid}">{cid}</a>' if re.fullmatch(r"CVE-\d{4}-\d+", c["name"]) else cid
     epss = "" if c["epss"] is None else f"{c['epss'] * 100:.1f}%"
@@ -220,6 +231,7 @@ CVE_HEAD = ("<tr><th>CVE</th><th>Type of flaw</th><th>CVSS</th><th>EPSS</th><th>
 
 
 def technical(name, rows, result):
+    """The technical report as HTML: summary, scope and method, each finding and the evidence."""
     issues, versions = _issues(rows, result)
     level = _overall(issues)
     out = [_head("Network exposure assessment: technical report", name, result, "technical", rows)]
@@ -306,6 +318,7 @@ def technical(name, rows, result):
 
 
 def _notices():
+    """The data source notices, shared with the exports."""
     from webscan_export import NOTICES
     return NOTICES
 
@@ -330,6 +343,7 @@ PLEXTRAC_COLUMNS = ["title", "severity", "status", "description", "recommendatio
 
 
 def _severity(score):
+    """The CVSS severity name for a score."""
     if score is None:
         return "Informational"
     return "Critical" if score >= 9 else "High" if score >= 7 else "Medium" if score >= 4 else "Low"
@@ -346,6 +360,7 @@ def _assets(places):
 
 
 def plextrac_rows(rows, result):
+    """The issues as PlexTrac findings, one per software version or exposure."""
     issues, _ = _issues(rows, result)
     out = []
     unverified = ("Found by an automated WebScan scan and not verified. Confirm on the system before reporting "
@@ -388,6 +403,7 @@ def plextrac_rows(rows, result):
 
 
 def plextrac_csv(name, rows, paths=None):
+    """The findings as a CSV that PlexTrac can import."""
     import csv
     import io
     from webscan_export import _safe_cell

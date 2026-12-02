@@ -24,11 +24,13 @@ _PRE = ("alpha", "beta", "rc", "pre", "dev", "milestone", "m", "snapshot")
 # database
 
 def candidates():
+    """Where to look for the vulnerability database: the data folder first, then beside the program."""
     here = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     return [DATA_DIR / DB_NAME, here / DB_NAME]
 
 
 def _open(path):
+    """Open the database read-only and check that its format is the one WebScan expects."""
     db = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     try:
         meta = dict(db.execute("SELECT key, value FROM meta"))
@@ -77,6 +79,7 @@ def version_key(v):
 
 
 def in_range(version, exact, start_inc, start_exc, end_inc, end_exc):
+    """True if the version is within the given bounds (or equals the exact version)."""
     v = version_key(version)
     if exact is not None:
         return v == version_key(exact)
@@ -121,6 +124,7 @@ def evidence_of(row):
 
 
 def cve_matches(db, product, version):
+    """The CVEs that match a product version, known exploited first, then most likely and most severe."""
     by_cve = {}
     for cve, *bounds, conditional in db.execute(
             "SELECT cve, exact, start_inc, start_exc, end_inc, end_exc, conditional FROM ranges WHERE product=?", (product,)):
@@ -160,6 +164,7 @@ def looks_client_side(pid, summary):
 
 
 def vector_parts(vector):
+    """A CVSS vector as a dictionary, e.g. {'AV': 'N', ...}."""
     return dict(p.split(":", 1) for p in str(vector).split("/") if ":" in p)
 
 
@@ -222,6 +227,7 @@ TITLE_MAX = 90
 
 
 def short_title(cwe, summary):
+    """A short CVE title: the weakness name if known, otherwise the description's first sentence."""
     for code in re.findall(r"CWE-(\d+)", str(cwe)):
         if code in CWE_TITLES:
             return CWE_TITLES[code]
@@ -244,10 +250,12 @@ def _places(found):
 
 
 def _version_key(pid, version, vendor, kind):
+    """A text key for one product version as seen in one way."""
     return f"{pid}|{version}|{int(vendor)}|{kind}"
 
 
 def _versions(db, rows):
+    """The product versions seen in the results, with where they were seen and their CVEs."""
     groups, unknown = {}, {}
     for row in rows:
         for port, kind, source, text in evidence_of(row):
@@ -288,6 +296,7 @@ def _versions(db, rows):
 
 
 def _exposures(db, rows):
+    """The risky services found open, with where they were found."""
     hits = {}
     for row in rows:
         ip = row["ip"]
@@ -307,6 +316,7 @@ class _Codes:
     """The T codes, M codes and tactics the findings actually use."""
 
     def __init__(self, db):
+        """Load the tactics; techniques and mitigations are looked up as they are used."""
         self.db = db
         self.techniques, self.mitigations, self.used_tactics = {}, {}, set()
         self.tactics = {f"{d}:{s}": {"key": f"{d}:{s}", "id": i, "name": n + (" (ICS)" if d == "ics" else ""),
@@ -314,14 +324,17 @@ class _Codes:
                         for d, s, i, n, pos in db.execute("SELECT domain, shortname, id, name, position FROM tactics")}
 
     def _row(self, sql, code):
+        """One database row for a code, or blanks if it is not there."""
         r = self.db.execute(sql, (code,)).fetchone()
         return r or ("", "", "", "")
 
     @staticmethod
     def _url(url):
+        """The URL if it is on attack.mitre.org, otherwise ''."""
         return url if str(url).startswith("https://attack.mitre.org/") else ""
 
     def technique(self, code):
+        """Look up a technique and note its tactics. Returns the code."""
         if code not in self.techniques:
             name, url, domain, tactics = self._row("SELECT name, url, domain, tactics FROM techniques WHERE id=?", code)
             keys = [k for k in (f"{domain}:{s.strip()}" for s in str(tactics).split(",")) if k in self.tactics]
@@ -330,17 +343,20 @@ class _Codes:
         return code
 
     def mitigation(self, code):
+        """Look up a mitigation. Returns the code."""
         if code not in self.mitigations:
             r = self.db.execute("SELECT name, url FROM mitigations WHERE id=?", (code,)).fetchone() or ("", "")
             self.mitigations[code] = {"name": r[0], "url": self._url(r[1])}
         return code
 
     def tactics_of(self, techniques):
+        """The tactics of these techniques, in ATT&CK matrix order."""
         keys = dict.fromkeys(k for t in techniques for k in self.techniques[t]["tactics"])
         return sorted(keys, key=lambda k: self.tactics[k]["position"])
 
 
 def _item(codes, ident, kind, access, pairs, **extra):
+    """One finding with its ATT&CK techniques, mitigations and tactics."""
     techniques = [codes.technique(t) for t, _ in pairs]
     mitigations = list(dict.fromkeys(codes.mitigation(m) for _, ms in pairs for m in ms))
     return {"id": ident, "type": kind, "access": access, "techniques": techniques, "mitigations": mitigations,

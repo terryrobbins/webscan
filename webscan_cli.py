@@ -33,6 +33,7 @@ def printable(text):
 
 
 def print_findings(result, top=10):
+    """Print the possible findings, grouped by how an attacker could use them."""
     if not result["available"]:
         print("\nNo vulnerability database. Build one with: python tools/build_vulndb.py")
         return
@@ -73,6 +74,7 @@ def save_findings(result, path, name):
 
 
 def build_parser():
+    """The command-line options."""
     default_on = ",".join(g["id"] for g in CHECK_GROUPS if g["on"])
     p = argparse.ArgumentParser(prog="webscan_cli.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -114,6 +116,7 @@ def build_parser():
 def make_job(args, parser):
     """Check the arguments and return a ScanJob. Exits with a message if they are wrong."""
     def read(path):
+        """Read a text file, or stop with a clear error."""
         try:
             return Path(path).read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError) as e:
@@ -202,6 +205,7 @@ def make_job(args, parser):
 
 
 def main(argv=None):
+    """Run a scan from the command line, printing the log as it goes; Ctrl+C stops it cleanly."""
     parser = build_parser()
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
@@ -214,6 +218,7 @@ def main(argv=None):
     shown = 0
 
     def show_logs():
+        """Print the log lines that are new since the last call."""
         nonlocal shown
         lines = job.logs[shown:]
         shown += len(lines)

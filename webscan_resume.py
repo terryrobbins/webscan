@@ -12,6 +12,7 @@ STATE_VERSION = 1
 
 
 def state_path(folder, scan_name):
+    """The resume-state file that belongs to a scan."""
     return Path(folder) / f"{Path(scan_name).stem}.state.json"
 
 
@@ -28,17 +29,21 @@ class Finished:
     ranges, which stays small even for very large scans."""
 
     def __init__(self, ranges=(), named=None):
+        """Start from saved ranges and named sites, or empty."""
         self.ranges = [[int(a), int(b)] for a, b in ranges]       # sorted, not touching
         self.named = {ip: set(names) for ip, names in (named or {}).items()}
 
     def _index(self, n):
+        """Position of the last range that starts at or before n, or -1."""
         return bisect.bisect_right(self.ranges, [n, float("inf")]) - 1
 
     def _has(self, n):
+        """True if address number n is inside a finished range."""
         i = self._index(n)
         return i >= 0 and self.ranges[i][1] >= n
 
     def add(self, ip, names):
+        """Mark an address (and the names on it) finished, joining it to neighbouring ranges."""
         n = int(ipaddress.IPv4Address(ip))
         done = self.names(ip) | set(names)
         if done != {""}:
@@ -64,10 +69,12 @@ class Finished:
         return {""} if self._has(int(ipaddress.IPv4Address(ip))) else set()
 
     def remaining(self, ip, sites):
+        """The sites on an address that are not finished yet."""
         done = self.names(ip)
         return tuple(site for site in sites if site[0] not in done)
 
     def to_json(self):
+        """The finished list in a form that can be saved as JSON."""
         return {"ranges": [list(r) for r in self.ranges], "named": {ip: sorted(v) for ip, v in self.named.items()}}
 
 
@@ -89,9 +96,11 @@ class Lock:
     The operating system lets go if the program ends, even after a crash."""
 
     def __init__(self, path):
+        """Not locked yet; acquire() takes the lock."""
         self.path, self.file = Path(path), None
 
     def acquire(self):
+        """Take the lock without waiting. Returns False if another copy holds it."""
         f = open(self.path, "a+b")
         try:
             if os.name == "nt":
@@ -108,6 +117,7 @@ class Lock:
         return True
 
     def release(self):
+        """Let go of the lock and delete the lock file."""
         if not self.file:
             return
         self.file.close()

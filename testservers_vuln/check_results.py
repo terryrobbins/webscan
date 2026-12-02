@@ -18,12 +18,14 @@ fails = []
 
 
 def check(ok, text, info=""):
+    """Print PASS or FAIL for one expectation and remember the failures."""
     print(("PASS  " if ok else "FAIL  ") + text + (f"   [{info}]" if info else ""))
     if not ok:
         fails.append(text)
 
 
 def found(port, cve, label, access=None, kev=None, conf=None):
+    """Check that a CVE is listed for a port, with the expected access, known-exploited flag and confidence."""
     i = at.get(port, {}).get(cve)
     if not i:
         return check(False, f"{port} {label}: {cve} should be listed", "missing")
@@ -35,6 +37,7 @@ def found(port, cve, label, access=None, kev=None, conf=None):
 
 
 def absent(port, cve, label):
+    """Check that a CVE is not listed for a port (the decoy's version is already fixed)."""
     check(cve not in at.get(port, {}), f"{port} {label}: {cve} must NOT be listed (fixed in this version)")
 
 

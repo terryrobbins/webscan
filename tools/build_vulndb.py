@@ -45,6 +45,7 @@ CREATE TABLE mitigates(mitigation TEXT, technique TEXT, PRIMARY KEY(mitigation, 
 
 
 def fetch(url, tries=5):
+    """Download a URL as JSON, retrying with longer waits. Stops the build if every try fails."""
     headers = {"User-Agent": "WebScan-vulndb-builder"}
     if url.startswith(NVD) and os.environ.get("NVD_API_KEY"):
         headers["apiKey"] = os.environ["NVD_API_KEY"]
@@ -61,6 +62,7 @@ def fetch(url, tries=5):
 
 # ATT&CK
 def load_attack(db):
+    """Load MITRE ATT&CK tactics, techniques and mitigations (enterprise and ICS). Returns their versions."""
     versions = []
     for domain in ("enterprise", "ics"):
         print(f"MITRE ATT&CK ({domain})...", flush=True)
@@ -120,6 +122,7 @@ def check_rules(db):
 
 # NVD
 def nvd_records(cpe):
+    """Yield every NVD CVE record for a product's CPE, page by page, within NVD's rate limit."""
     start = 0
     delay = 0.8 if os.environ.get("NVD_API_KEY") else 6.5
     while True:
@@ -158,11 +161,13 @@ def version_ranges(cve, cpe):
 
 
 def shorten(text, limit=2000):
+    """Cut a long CVE description to the limit, saying it was shortened."""
     # conditions are often at the end of a description, so keep nearly all of them whole
     return text if len(text) <= limit else text[:limit] + "... (shortened; open the CVE for the rest)"
 
 
 def cvss_of(cve):
+    """The CVE's newest CVSS score, severity and vector, preferring NVD's own (Primary) score."""
     metrics = cve.get("metrics", {})
     for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV40", "cvssMetricV2"):
         entries = sorted(metrics.get(key, []), key=lambda e: e.get("type") != "Primary")
@@ -174,6 +179,7 @@ def cvss_of(cve):
 
 
 def load_nvd(db, products):
+    """Load the CVEs and affected version ranges for every product WebScan recognises."""
     for pid, (name, cpes, *_rest) in products.items():
         found = set()
         for cpe in cpes:
@@ -199,6 +205,7 @@ def load_nvd(db, products):
 
 
 def load_kev(db):
+    """Mark the CVEs on CISA's Known Exploited Vulnerabilities list. Returns the catalogue version."""
     print("CISA Known Exploited Vulnerabilities...", flush=True)
     data = fetch(KEV)
     for v in data["vulnerabilities"]:
@@ -207,6 +214,7 @@ def load_kev(db):
 
 
 def load_epss(db):
+    """Add EPSS exploit-likelihood scores to every CVE. Returns the date of the scores."""
     ids = [r[0] for r in db.execute("SELECT id FROM cves ORDER BY id")]
     print(f"EPSS scores for {len(ids)} CVEs...", flush=True)
     date = ""
@@ -221,6 +229,7 @@ def load_epss(db):
 
 
 def main():
+    """Build a new database and replace the old one only once it is complete."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-o", "--output", default=str(ROOT / "vulndb.sqlite"))
     out = Path(parser.parse_args().output).expanduser()

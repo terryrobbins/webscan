@@ -68,6 +68,7 @@ def start_decoys():
 # only this computer, whatever is typed or sent
 
 def is_local(ip):
+    """True if the address is on this computer (127.x)."""
     return str(ip).startswith("127.")
 
 
@@ -75,18 +76,21 @@ _scan_host, _fetch_banner, _screenshot = webscan_job.scan_host, app.fetch_banner
 
 
 def local_scan_host(ip, *args, **kwargs):
+    """Scan a host like WebScan does, but refuse any address that is not on this computer."""
     if not is_local(ip):
         raise ValueError("the demo only scans this computer")
     return _scan_host(ip, *args, **kwargs)
 
 
 def local_fetch_banner(ip, *args, **kwargs):
+    """Fetch a banner like WebScan does, but only from this computer."""
     if not is_local(ip):
         return {"error": "The demo only contacts this computer.", "headers": [], "body": "", "tls": None}
     return _fetch_banner(ip, *args, **kwargs)
 
 
 def local_screenshot(url, *args, **kwargs):
+    """Take a screenshot like WebScan does, but only of pages on this computer."""
     return url.split("//", 1)[-1].startswith("127.") and _screenshot(url, *args, **kwargs)
 
 
@@ -104,11 +108,13 @@ def local_parse(data):
 
 
 def local_summary(result):
+    """WebScan's import summary, plus how many lines the demo left out for other computers."""
     left = result.get("not_local", 0)
     return _summary(result) + (f" The demo left out {left} line(s) for other computers." if left else "")
 
 
 def local_expand_scope(scope_text, cert_logs=True):
+    """Stand-in for the subdomain search: the demo never looks names up, so the scope is returned as it is."""
     return {"scope": scope_text, "count": 0, "notes": ["The demo does not search for subdomains."]}
 
 
@@ -152,6 +158,7 @@ AFTER = """<script>
 
 
 def prepare_page(page, web, greet):
+    """Add the demo's settings and scripts to WebScan's page. Stops if the page no longer has the expected marker."""
     demo = json.dumps({"web": ",".join(map(str, web)), "greet": ",".join(map(str, greet))})
     marker = '<script>\nlet TOKEN="";'
     if page.count(marker) != 1 or page.count("</body>") != 1:
@@ -160,6 +167,7 @@ def prepare_page(page, web, greet):
 
 
 def bind_demo():
+    """Open the demo's server on its usual port, or on any free port if that one is taken."""
     try:
         return app.Server(("127.0.0.1", DEMO_PORT), app.Handler)
     except OSError:
@@ -167,6 +175,7 @@ def bind_demo():
 
 
 def main():
+    """Start the decoys, limit WebScan to this computer, and run it as WebScan Demo until Quit."""
     running = webscan_auth.find_running()
     if running:                      # second double-click: reopen the demo that is already running
         return app.reopen(running)

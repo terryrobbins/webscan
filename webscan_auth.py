@@ -24,20 +24,24 @@ CODE_RE = re.compile(r"(\d{1,12})\.([0-9a-f]{32})\.([0-9a-f]{64})")
 
 
 def _mac(key, *parts):
+    """HMAC-SHA256 of the parts, joined with |, under the key."""
     return hmac.new(key, "|".join(map(str, parts)).encode(), hashlib.sha256).hexdigest()
 
 
 def make_code(key, port, ttl):
+    """A one-time launch code for this port that expires after ttl seconds."""
     expires, nonce = int(time.time()) + ttl, secrets.token_hex(16)
     return f"{expires}.{nonce}.{_mac(key, 'launch', port, expires, nonce)}"
 
 
 def launch_url(key, port, ttl):
+    """The link that opens WebScan, with a launch code after the #."""
     # after "#", so the code is never sent in a request line
     return f"http://127.0.0.1:{port}/#launch={make_code(key, port, ttl)}"
 
 
 def hello_proof(key, port, nonce):
+    """Proof that this copy holds the key, so a new launch can trust the running copy."""
     return _mac(key, "hello", port, nonce)
 
 
@@ -45,6 +49,7 @@ class Access:
     """Secrets for one running server."""
 
     def __init__(self):
+        """Make a fresh key and session token."""
         self.key = secrets.token_bytes(32)
         self.token = secrets.token_urlsafe(32)
         self._used = {}
@@ -82,6 +87,7 @@ def write_instance(port, key, path=INSTANCE_FILE):
 
 
 def read_instance(path=INSTANCE_FILE):
+    """The (port, key) of the running copy from its instance file, or None."""
     try:
         d = json.loads(path.read_text())
         return int(d["port"]), bytes.fromhex(d["key"])
@@ -90,6 +96,7 @@ def read_instance(path=INSTANCE_FILE):
 
 
 def remove_instance(key, path=INSTANCE_FILE):
+    """Delete the instance file, but only if it belongs to this copy."""
     found = read_instance(path)
     if found and found[1] == key:     # never remove another copy's file
         try:

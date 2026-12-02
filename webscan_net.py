@@ -26,6 +26,7 @@ CTX.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
 
 
 def tcp_open(ip, port, timeout):
+    """True if a TCP connection to the port succeeds within the timeout."""
     try:
         with socket.create_connection((ip, port), timeout=timeout):
             return True
@@ -54,6 +55,7 @@ def read_greeting(ip, port, timeout, wait=GREETING_WAIT):
 
 
 def _connect_reason(e):
+    """A plain reason why a connection failed."""
     if isinstance(e, ConnectionRefusedError):
         return "connection refused"
     if isinstance(e, (socket.timeout, TimeoutError)):
@@ -137,6 +139,7 @@ def check_ports(ip, ports, timeout, per_host=1, listen=()):
     """({port: is_open}, {port: greeting}). per_host is how many connections may run at once
     against this host. Ports in listen are also given a moment to send a greeting."""
     def one(p):
+        """Check one port: read its greeting if greetings are on for it, otherwise just connect."""
         return read_greeting(ip, p, timeout) if p in listen else (tcp_open(ip, p, timeout), "")
 
     if per_host <= 1 or len(ports) <= 1:
@@ -169,6 +172,7 @@ def scan_host(ip, conn_to, http_to, stop, codes=(200,), web=WEB, groups=None, al
     hits, known = [], {}
 
     def probe(name, port, scheme):
+        """Try one web port, remember whether it was open, and report a miss if it gave no result."""
         is_open, res, reason = probe_web(ip, port, scheme, conn_to, http_to, codes, name)
         known[port] = known.get(port, False) or is_open
         if res is None:
@@ -227,6 +231,7 @@ def scan_host(ip, conn_to, http_to, stop, codes=(200,), web=WEB, groups=None, al
 # banner (on-demand, like curl -skI)
 
 def tls_info(ip, port, timeout, name=""):
+    """The TLS version, cipher and certificate details of an HTTPS port."""
     info = {}
     try:
         with socket.create_connection((ip, port), timeout=timeout) as s:
@@ -256,6 +261,7 @@ def tls_info(ip, port, timeout, name=""):
 
 
 def fetch_banner(ip, port, scheme, timeout=6, name=""):
+    """The full response to one GET /: status, headers, start of the body and TLS details."""
     host = name or ip
     out = {"url": f"{scheme}://{host}:{port}/", "status": None, "reason": "", "version": "",
            "headers": [], "body": "", "tls": None, "error": None}

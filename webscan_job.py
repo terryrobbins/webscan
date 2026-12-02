@@ -19,6 +19,7 @@ SAVE_EVERY = 15     # seconds between saves when only the finished list has grow
 
 
 def default_groups():
+    """The port groups that are on by default, with their ports."""
     return {g["id"]: list(g["ports"]) for g in CHECK_GROUPS if g["on"] and g["ports"]}
 
 
@@ -40,8 +41,10 @@ def parse_groups(spec):
 
 
 class ScanJob:
+    """One scan: its settings, progress, results and log. run() does the scanning."""
     def __init__(self, scope, exclude, threads, conn_to, http_to, name, codes=(200,), web=WEB,
                  groups=None, shots=False, all_ports=False, per_host=1, greetings=False, shot_codes=(200,)):
+        """Keep the scan's settings. Nothing is scanned until run()."""
         self.all_ports = all_ports
         self.greetings = greetings
         self.misses, self.miss_total, self._quiet_misses = [], 0, 0
@@ -108,6 +111,7 @@ class ScanJob:
         return job
 
     def _take_lock(self):
+        """Lock this scan's files so another copy of WebScan cannot write them at the same time."""
         SCANS_DIR.mkdir(parents=True, exist_ok=True)
         lock = webscan_resume.Lock(SCANS_DIR / f"{Path(self.filename).stem}.lock")
         if not lock.acquire():
@@ -115,10 +119,12 @@ class ScanJob:
         return lock
 
     def log(self, msg):
+        """Add a timed line to the scan log."""
         with self.lock:
             self.logs.append(f"{time.strftime('%H:%M:%S')}  {msg}")
 
     def save(self):
+        """Write the results and the resume state to disk."""
         with self.lock:               # one snapshot, so the finished list never runs ahead of the rows
             rows = self.rows + [r for held in self.held.values() for r in held]
             finished = self.done.to_json()
@@ -127,6 +133,7 @@ class ScanJob:
             {"version": webscan_resume.STATE_VERSION, "settings": self.settings, "finished": finished}))
 
     def _add(self, found):
+        """Add result rows and update the host counts."""
         with self.lock:
             self.rows.extend(found)
             for r in found:
@@ -135,6 +142,7 @@ class ScanJob:
                     self.ot_ips.add(r["ip"])
 
     def _miss(self, ip, port, scheme, reason, is_open, name=""):
+        """Record why a port gave no result, keeping the list to a useful size."""
         # Ports that connected are the useful ones, so dead addresses in a big sweep
         # get a smaller share of the list and cannot crowd them out.
         with self.lock:
@@ -145,6 +153,7 @@ class ScanJob:
             self.misses.append({"ip": ip, "name": name, "port": port, "scheme": scheme, "reason": reason, "open": is_open})
 
     def _picture(self, row):
+        """Screenshot one result. For a redirect, picture where it leads, but only if that is in scope."""
         scheme = row["url"].split(":", 1)[0]
         name = row.get("name", "")
         out = shots_mod.shot_path(shots_mod.shot_dir(self.filename), row["ip"], row["port"], scheme, name)
@@ -165,6 +174,7 @@ class ScanJob:
         self.log(label + ": " + (f"saved{of}" if ok else f"failed{of}" + (f", {why}" if why else "")))
 
     def _worker(self, targets, targets_lock):
+        """Scan hosts from the shared list until it runs out or the scan is stopped."""
         while not self.stop.is_set():
             with targets_lock:
                 ip, sites = next(targets, (None, None))
@@ -206,6 +216,7 @@ class ScanJob:
                     self.done_count += 1
 
     def _unfinished(self, hosts):
+        """Leave out the hosts (and names) an earlier run of this scan already finished."""
         for ip, sites in hosts:
             if self.resumed:
                 with self.lock:              # workers add to the finished list while this reads it
@@ -214,6 +225,7 @@ class ScanJob:
                 yield ip, sites
 
     def _log_settings(self):
+        """Write the scan's settings at the top of the log."""
         self.log(f"Scanning {self.total} target(s) with {self.threads} threads"
                  + " (recording HTTP codes: " + ", ".join(map(str, self.codes)) + ")")
         self.log("Web ports: " + ", ".join(str(p) for p, _ in self.web))
@@ -236,6 +248,7 @@ class ScanJob:
             self.log("Show all web ports: on (one result per responding port)")
 
     def run(self):
+        """Scan every target with a pool of threads, save as it goes, then take any screenshots."""
         try:
             excl = parse_exclusions(self.exclude)
             stats = {}
@@ -300,6 +313,7 @@ class ScanJob:
                 self.file_lock = None
 
     def status(self, row_since, log_since, miss_since=0):
+        """Progress, plus the rows, log lines and misses that are new since the page last asked."""
         with self.lock:
             rows = self.rows[row_since:]
             logs = self.logs[log_since:]

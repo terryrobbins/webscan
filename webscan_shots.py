@@ -56,6 +56,7 @@ SHOT_SLOTS = threading.Semaphore(4)  # browsers are heavy; cap concurrent captur
 
 
 def shot_dir(scan_filename):
+    """The folder for a scan's screenshots."""
     return SCANS_DIR / (Path(scan_filename).stem + "_shots")
 
 

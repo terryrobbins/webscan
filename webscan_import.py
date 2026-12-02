@@ -29,17 +29,21 @@ NESSUS_SERVICE_PLUGIN = "22964"               # service detection, which says "t
 
 
 class _Host:
+    """What an imported file says about one host's open ports."""
     def __init__(self):
+        """Start with no ports known."""
         self.ports = {}           # port -> {"web": bool, "tls": bool}
         self.has_ports = False    # the file said something about this host's ports
 
     def port(self, number):
+        """The record for one port, made if new."""
         return self.ports.setdefault(number, {"web": False, "tls": False})
 
 
 def _refuse_entities(data):
     """Entity definitions have no place in these files and can be used to exhaust memory."""
     def refuse(*_):
+        """Stop the import: the file defines XML entities."""
         raise ValueError("the file defines XML entities, which is not accepted")
 
     parser = expat.ParserCreate()
@@ -51,10 +55,12 @@ def _refuse_entities(data):
 
 
 def _port_number(text):
+    """The port as a number if the text is a valid port, otherwise None."""
     return int(text) if re.fullmatch(r"\d{1,5}", text or "") and 0 < int(text) <= 65535 else None
 
 
 def _ipv4(text):
+    """The text as a normal IPv4 address, or None if it is not one."""
     try:
         return str(ipaddress.IPv4Address((text or "").strip()))
     except ValueError:
@@ -62,6 +68,7 @@ def _ipv4(text):
 
 
 def _looks_web(service, port):
+    """True if the service name, or a usual web port with no name, suggests a web server."""
     service = service.lower().rstrip("?")
     if service in NOT_WEB:
         return False
@@ -72,6 +79,7 @@ def _looks_web(service, port):
 
 
 def _nmap_host(el, hosts, skipped):
+    """Add one Nmap <host> to hosts, counting why it was skipped if it was."""
     status = el.find("status")
     if status is not None and status.get("state") != "up":
         skipped["down"] += 1
@@ -109,6 +117,7 @@ def _nmap_host(el, hosts, skipped):
 
 
 def _nessus_host(el, hosts, skipped):
+    """Add one Nessus ReportHost to hosts, counting why it was skipped if it was."""
     ip = None
     for tag in el.findall("HostProperties/tag"):
         if tag.get("name") == "host-ip":

@@ -11,6 +11,7 @@ WEB_FIELDS = ("status", "url", "title", "server")
 
 
 def ip_key(ip):
+    """An address as a number for sorting (0 if it is not an IPv4 address)."""
     try:
         return int(ipaddress.IPv4Address(ip))
     except ValueError:
@@ -18,31 +19,38 @@ def ip_key(ip):
 
 
 def scheme_of(r):
+    """http or https from a result's URL, or '' if it has none."""
     return str(r.get("url", "")).split(":", 1)[0].lower() if r.get("url") else ""
 
 
 def name_of(r):
+    """A result's host name in lower case, or ''."""
     return str(r.get("name", "") or "").lower()
 
 
 def site_count(rows):
+    """The number of different sites (address and name) in the results."""
     return len({(r["ip"], name_of(r)) for r in rows})
 
 
 def row_key(r):
+    """Sort key for results: address, then port, then name."""
     port = str(r.get("port", ""))
     return ip_key(r["ip"]), int(port) if port.isdigit() else 0, name_of(r)
 
 
 def host_count(rows):
+    """The number of different addresses in the results."""
     return len({r["ip"] for r in rows})
 
 
 def checked_groups(r):
+    """The port groups that were checked for this result."""
     return set(str(r.get("checked", "")).split()) & set(GROUP_IDS)
 
 
 def rows_to_csv(rows):
+    """Results as CSV text in the standard column order, sorted."""
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(COLUMNS)
@@ -77,6 +85,7 @@ def parse_scan_rows(text):
 
 
 def _changed_fields(a, b, web_fields):
+    """The fields that differ between two results, comparing port groups only if both scans checked them."""
     fields = [c for c in web_fields if c in a and c in b and str(a[c]) != str(b[c])]
     both = checked_groups(a) & checked_groups(b)
     for g in GROUP_IDS:                       # compare a port group only if both scans checked it

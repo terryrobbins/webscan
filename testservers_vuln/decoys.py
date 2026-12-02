@@ -54,18 +54,23 @@ GREET = {  # port: first line
 
 
 class Server(ThreadingHTTPServer):
+    """A web server for one decoy that refuses a port something else is already using."""
     allow_reuse_address = False          # never share a port something else is using
 
 
 def handler(banner, page=PLAIN_PAGE, status=200):
+    """Make a request handler that answers every page with the given server banner, page and status code."""
     title, content = page
     if page != PLAIN_PAGE:
         content = "<p><b>DECOY: not a real device. WebScan test page on this computer only.</b></p>" + content
     class Decoy(BaseHTTPRequestHandler):
+        """Answers like the device it imitates, with a DECOY notice on its page."""
         def version_string(self):
+            """The Server header to send: the imitated product and version."""
             return banner
 
         def do_GET(self):
+            """Send the decoy page."""
             body = f"<!doctype html><title>{title}</title>{content}".encode()
             self.send_response(status)
             self.send_header("Content-Type", "text/html")
@@ -74,12 +79,15 @@ def handler(banner, page=PLAIN_PAGE, status=200):
             self.wfile.write(body)
 
         def log_message(self, *a):
+            """Keep the console quiet."""
             pass
     return Decoy
 
 
 def greeter(sock, line):
+    """Accept connections forever on a listening socket and send each one the greeting line."""
     def one(client):
+        """Send one client the greeting, wait briefly for a reply, then close."""
         with client:
             try:
                 client.sendall(line.encode() + b"\r\n")
@@ -93,6 +101,7 @@ def greeter(sock, line):
 
 
 def how_to_scan(web, greet):
+    """Text that tells the user which WebScan settings find every decoy."""
     return f"""
 In WebScan, enter:
   Scope (target)      127.0.0.1
@@ -108,6 +117,7 @@ Click Start scan, then open the Findings tab and pick that scan.
 
 
 def main():
+    """Start every decoy (moved by --offset if given) and keep running until Ctrl+C."""
     try:
         offset = int(sys.argv[sys.argv.index("--offset") + 1]) if "--offset" in sys.argv else 0
     except (ValueError, IndexError):

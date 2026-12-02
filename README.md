@@ -6,7 +6,22 @@ A browser-based tool for finding web hosts during authorized network assessments
 
 ## Run
 
-Keep all the `.py` files, `ui.html` and `vulndb.sqlite` in one folder.
+Ready-made programs are in `release/`. They need no Python:
+
+| | WebScan | Demo |
+|---|---|---|
+| Windows | `WebScan.exe` | `WebScanDemo.exe` |
+| Linux (Kali and others) | `WebScan-linux` | `WebScanDemo-linux` |
+
+On Linux, from the repo folder:
+
+    chmod +x release/*-linux               # only needed after downloading a ZIP
+    ./release/WebScan-linux                # opens your browser
+    ./release/WebScan-linux --no-browser   # prints a link instead
+
+The Linux programs are rebuilt automatically when the source changes on `main`.
+
+To run from source instead, keep all the `.py` files, `ui.html` and `vulndb.sqlite` in one folder.
 
     python webscan_app.py                  # opens your browser
     python webscan_app.py --no-browser     # prints a link instead
@@ -283,6 +298,12 @@ To add a port group, add an entry to `CHECK_GROUPS` in `webscan_config.py`.
     python -m unittest discover -s tests
 
 Tests use only 127.0.0.1 (subdomain tests replace the DNS and crt.sh lookups). The HTTPS tests make a temporary certificate and are skipped unless the `cryptography` package is installed. GitHub Actions runs the tests on Windows and Linux.
+
+## Demo
+
+    python demo/webscan_demo.py
+
+(or `release/WebScanDemo.exe` / `./release/WebScanDemo-linux`). Starts harmless test services on 127.0.0.1 and opens WebScan on port 18765 with a scan filled in. It works from any folder and does not touch the real app's scans or settings.
 
 ## Build the Windows .exe
 

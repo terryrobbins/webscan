@@ -9,8 +9,17 @@ import json
 import socket
 import sys
 import threading
+from pathlib import Path
 
-import webscan_config
+if not getattr(sys, "frozen", False):
+    # run from source: find the WebScan modules and decoys.py from any folder.
+    # The repo keeps the modules at its root; the share keeps them in WebScan/.
+    _root = Path(__file__).resolve().parent.parent
+    for _folder in (_root, _root / "WebScan", _root / "testservers_vuln"):
+        if _folder.is_dir() and str(_folder) not in sys.path:
+            sys.path.insert(0, str(_folder))
+
+import webscan_config  # noqa: E402
 
 # keep demo files away from the real ones; this must happen before the other modules are imported
 webscan_config.DATA_DIR = webscan_config.Path.home() / "WebScanDemo"
@@ -180,7 +189,7 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:           # a windowed program has no console to show this in
-        if getattr(sys, "frozen", False):
+        if getattr(sys, "frozen", False) and sys.platform == "win32":
             import ctypes
             ctypes.windll.user32.MessageBoxW(None, str(e), "WebScan Demo could not start", 0x10)
         else:

@@ -4,29 +4,45 @@ A browser-based tool for finding web hosts during authorized network assessments
 
 **Only scan networks and hosts you own or have written permission to test.**
 
+## Install
+
+Ready-made programs are in `release/` and need no Python. Screenshots of web pages also need Chrome, Edge or Chromium; everything else works without them.
+
+### Windows
+
+1. Download `release/WebScan.exe` (and `release/WebScanDemo.exe` for the demo), or clone the repo.
+2. Double-click `WebScan.exe`. It opens WebScan in your browser.
+
+The programs are unsigned, so Windows SmartScreen may warn before the first run. On a managed computer, get IT approval instead of working around a block.
+
+### Linux (Kali, Debian, Ubuntu and others)
+
+    git clone https://github.com/terryrobbins/webscan.git
+    cd webscan
+    chmod +x release/*-linux               # only needed after downloading a ZIP instead
+    ./release/WebScan-linux                # opens your browser
+    ./release/WebScanDemo-linux            # the demo
+
+For screenshots: `sudo apt install chromium`. The Linux programs are rebuilt automatically when the source changes on `main`.
+
+### macOS (or any system, from source)
+
+There is no ready-made macOS program. Install Python 3.10 or newer (python.org or `brew install python`), then:
+
+    git clone https://github.com/terryrobbins/webscan.git
+    cd webscan
+    python3 webscan_app.py
+
+On macOS, screenshots work only if Chrome or Chromium can be started from the terminal as `google-chrome` or `chromium`.
+
 ## Run
 
-Ready-made programs are in `release/`. They need no Python:
+    ./release/WebScan-linux --no-browser   # prints a link instead of opening the browser
+    python3 webscan_app.py --no-browser    # the same, from source
 
-| | WebScan | Demo |
-|---|---|---|
-| Windows | `WebScan.exe` | `WebScanDemo.exe` |
-| Linux (Kali and others) | `WebScan-linux` | `WebScanDemo-linux` |
+From source, keep all the `.py` files, `ui.html` and `vulndb.sqlite` in one folder.
 
-On Linux, from the repo folder:
-
-    chmod +x release/*-linux               # only needed after downloading a ZIP
-    ./release/WebScan-linux                # opens your browser
-    ./release/WebScan-linux --no-browser   # prints a link instead
-
-The Linux programs are rebuilt automatically when the source changes on `main`.
-
-To run from source instead, keep all the `.py` files, `ui.html` and `vulndb.sqlite` in one folder.
-
-    python webscan_app.py                  # opens your browser
-    python webscan_app.py --no-browser     # prints a link instead
-
-Scans are saved in `~/WebScan/scans` (Windows: `%USERPROFILE%\WebScan\scans`). Use **Quit** (top right) or Ctrl+C to stop. Closing the browser tab does not stop it. Screenshots need Chrome, Edge or Chromium.
+Scans are saved in `~/WebScan/scans` (Windows: `%USERPROFILE%\WebScan\scans`). Use **Quit** (top right) or Ctrl+C to stop. Closing the browser tab does not stop it.
 
 Running WebScan again while it is running does not start a second copy: it opens (or prints) a new link to the first one.
 

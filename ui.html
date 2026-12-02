@@ -68,6 +68,9 @@ details summary{cursor:pointer;color:var(--mute);font-weight:600;font-size:13px;
 .toolbar{display:flex;gap:10px;align-items:center;margin:18px 0 10px;flex-wrap:wrap}
 .toolbar input[type=text]{max-width:280px}
 .chips{display:flex;gap:6px}
+tr.grp td{background:var(--card2,rgba(0,229,255,.07));cursor:pointer;font-weight:700}
+tr.grp img{height:60px;width:96px;vertical-align:middle;margin-right:12px;border:1px solid var(--line);border-radius:4px}
+tr.grp .diffnote{font-weight:400;margin-left:8px}
 .chip{border:1px solid var(--line);background:none;color:var(--mute);border-radius:99px;padding:4px 12px;font:600 12px inherit;font-family:inherit;cursor:pointer}
 .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .tw{overflow:auto;border:1px solid var(--line);border-radius:10px;max-height:520px}
@@ -193,6 +196,14 @@ td a:hover{text-shadow:var(--glow)}
 .toast{border-color:#00e5ff66;box-shadow:var(--glow),0 8px 30px #000a;font-family:var(--mono)}
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+.cvecell{min-width:230px;max-width:270px}.cvecell .sev{padding:1px 4px}
+.cvebtn{display:block;background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.sevs{display:flex;flex-wrap:wrap;gap:4px}
+.sev{display:inline-block;font:11px var(--mono);padding:1px 6px;border-radius:4px;border:1px solid currentColor;white-space:nowrap}
+.sev.kev{background:var(--bad);border-color:var(--bad);color:#0a0d14;font-weight:700}.sev.critical{color:#ff5c7a}.sev.high{color:#ff9f43}.sev.medium{color:#ffd54a}.sev.low{color:#6fc3ff}.sev.unrated{color:var(--mute)}
+.otherports{display:block;margin-top:3px;font-size:11px;color:var(--mute)}.otherports b{color:var(--bad);font-weight:400}
+.cvegroup{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:8px 0}.cvegroup>summary{cursor:pointer}.cvegroup>summary .sevs{margin-top:6px}.cvegroup>table{margin-top:8px}
+.cvetitle{color:var(--text,#e6edf7);font-weight:700}.cvetbl{table-layout:fixed}.cvetbl td{vertical-align:top;white-space:normal;word-break:normal;overflow-wrap:anywhere}.cvetbl td:nth-child(1){width:150px}.cvetbl td:nth-child(2){width:96px}.cvetbl summary{cursor:pointer;color:var(--accent)}
 </style>
 </head>
 <body>
@@ -216,9 +227,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var
     <div class="stack">
       <div class="card">
         <h3>Scope</h3>
-        <p class="hint">One IP, CIDR or domain per line (e.g. <code>192.0.2.10</code>, <code>198.51.100.0/24</code>, <code>host.example.com</code>). Domains are resolved to their IPv4 address. Drop a file here or paste.</p>
+        <p class="hint">One target per line: IP, CIDR, domain, host:port or URL (e.g. <code>192.0.2.10</code>, <code>198.51.100.0/24</code>, <code>host.example.com:8081</code>, <code>https://host.example.com</code>). With a port, that line tries only that web port. URL paths are ignored. Domains are resolved to their IPv4 address. <code>*.example.com</code> finds subdomains, then scans them. Drop a file here or paste.</p>
         <div class="drop" id="dropScope"><textarea id="scope" spellcheck="false" placeholder="198.51.100.0/24&#10;192.0.2.10&#10;host.example.com"></textarea></div>
-        <div class="row" style="margin-top:8px"><button class="btn sm" id="loadScope">Load file...</button><input type="file" id="fileScope" hidden></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="loadScope">Load file...</button><input type="file" id="fileScope" hidden> <button class="btn sm" id="loadImport" title="Adds web ports from an Nmap XML (-oX) or .nessus file to the scope. Nothing is scanned until you press Start.">Import Nmap / Nessus...</button><input type="file" id="fileImport" accept=".xml,.nessus" hidden></div>
+        <div class="diffnote" id="importNote" style="margin-top:6px" hidden></div>
         <div class="est" id="est"></div>
       </div>
       <div class="card">
@@ -244,6 +256,9 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var
           <button type="button" class="chip on" data-c="200" title="Always recorded">200 OK</button>
           <button type="button" class="chip" data-c="301">301</button>
           <button type="button" class="chip" data-c="302">302</button>
+          <button type="button" class="chip" data-c="303">303</button>
+          <button type="button" class="chip" data-c="307">307</button>
+          <button type="button" class="chip" data-c="308">308</button>
           <button type="button" class="chip" data-c="401">401</button>
           <button type="button" class="chip" data-c="403">403</button>
           <button type="button" class="chip" data-c="404">404</button>
@@ -278,6 +293,8 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var
 
       <div class="toolbar">
         <input type="text" id="q" placeholder="Search IP, title, server...">
+        <select id="fCategory" aria-label="Page category" hidden></select>
+        <select id="groupBy" aria-label="Group results"><option value="">No grouping</option><option value="similar">Group: similar title and server</option><option value="looks">Group: screenshot looks</option></select>
         <div class="chips" id="chips">
           <button class="chip on" data-f="all">All</button>
           <button class="chip" data-f="ot" id="chipOt" hidden>OT ports</button>
@@ -285,9 +302,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var
         </div>
         <div class="spacer"></div>
         <span class="diffnote" id="rcount"></span>
-        <button class="btn sm" id="exportHtml" disabled title="Sortable table with screenshots">Export report</button> <button class="btn sm" id="exportXlsx" disabled title="Excel with sort/filter arrows">Export Excel</button> <button class="btn sm" id="exportCsv" disabled>Raw CSV</button>
+        <select id="repAudience" aria-label="Assessment report audience" style="width:auto"><option value="executive">Executive (C-suite)</option><option value="technical">Technical</option><option value="plextrac">PlexTrac findings (CSV)</option></select> <button class="btn sm" id="exportAssess" disabled title="Executive or technical report, or findings for PlexTrac. Made on this computer; nothing is sent.">Assessment report</button> <button class="btn sm" id="exportHtml" disabled title="Sortable table with screenshots">Export report</button> <button class="btn sm" id="exportXlsx" disabled title="Excel with sort/filter arrows">Export Excel</button> <button class="btn sm" id="exportCsv" disabled>Raw CSV</button>
         <button class="btn sm" id="toCompare" disabled>Compare with...</button>
       </div>
+      <div class="diffnote" id="groupNote" hidden></div>
       <div class="tw"><table id="tbl"><thead></thead><tbody></tbody></table></div>
       <div class="legend"><span id="legOt" hidden><span class="tag ot">502</span> OT / ICS port &nbsp; </span><span class="tag risk">23</span> cleartext service &nbsp; <span class="tag">22</span> other common port</div>
       <details id="missWrap" hidden><summary id="missTitle"></summary>
@@ -361,6 +379,14 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var
       <div id="groupList"></div>
     </div>
     <div class="card">
+      <h3>Subdomain search</h3>
+      <p class="hint">For a <code>*.example.com</code> line, WebScan looks up common names (www, mail, vpn and others) using this computer's usual DNS.</p>
+      <label class="switch" style="margin-top:10px"><input type="checkbox" id="certLogs"><span class="trk"></span>
+        <span><b>Also search public certificate logs</b><small>Finds more names. The domain after *. is sent to crt.sh, an outside service. Turn this off if you must not share the domain.</small></span></label>
+      <label class="switch" style="margin-top:10px"><input type="checkbox" id="reviewSubs"><span class="trk"></span>
+        <span><b>Pause to check the list before scanning</b><small>Off: one press of Start searches and then scans everything found. A subdomain can point to a system run by someone else, so turn this on if you need to remove any first.</small></span></label>
+    </div>
+    <div class="card">
       <h3>Service greetings</h3>
       <label class="switch" style="margin-top:10px"><input type="checkbox" id="greetings"><span class="trk"></span>
         <span><b>Record service greetings</b><small>Some services, such as SSH, FTP and mail, announce themselves when you connect. This listens for up to 2 seconds on open ports in the groups that are on, and sends nothing. Never used on ports in the OT list, or on ports already tried as web ports. Quiet open ports make the scan slower. A greeting is only what the service says about itself.</small></span></label>
@@ -368,7 +394,12 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var
     <div class="card">
       <h3>Screenshots</h3>
       <label class="switch" style="margin-top:10px"><input type="checkbox" id="shots"><span class="trk"></span>
-        <span><b>Take screenshots</b><small>Captures a picture of every HTTP 200 result (needs Chrome or Edge). The browser loads the whole page, including its scripts and images, so this sends more requests and slows the scan.</small></span></label>
+        <span><b>Take screenshots</b><small>Captures a picture of each result with a status chosen below (needs Chrome or Edge). The browser loads the whole page, including its scripts and images, so this sends more requests and slows the scan.</small></span></label>
+      <div class="diffnote" style="margin-top:12px">Statuses to picture</div>
+      <div class="chips" id="shotCodes" style="flex-wrap:wrap;margin:6px 0">
+        <button type="button" class="chip" data-c="200">200 OK</button><button type="button" class="chip" data-c="301">301</button><button type="button" class="chip" data-c="302">302</button><button type="button" class="chip" data-c="303">303</button><button type="button" class="chip" data-c="307">307</button><button type="button" class="chip" data-c="308">308</button><button type="button" class="chip" data-c="401">401</button><button type="button" class="chip" data-c="403">403</button><button type="button" class="chip" data-c="404">404</button><button type="button" class="chip" data-c="500">500</button><button type="button" class="chip" data-c="503">503</button>
+      </div>
+      <small class="diffnote" id="shotNote"></small>
     </div>
     <div class="card">
       <h3>Speed</h3>
@@ -425,15 +456,34 @@ $("#quit").onclick=async()=>{if(confirm("Quit WebScan? A running scan will be st
 
 /* file loading + drag/drop */
 function wireFile(btn,input,ta,drop){
-  const read=f=>f&&f.text().then(t=>{ta.value=t;ta.dispatchEvent(new Event("input"))});
+  const read=f=>{if(!f)return;
+    if(isReport(f)){if(ta.id==="scope")importReport(f);else toast("Reports can only be imported into the scope");return}
+    f.text().then(t=>{ta.value=t;ta.dispatchEvent(new Event("input"))})};
   $(btn).onclick=()=>$(input).click(); $(input).onchange=e=>read(e.target.files[0]);
   const d=$(drop);
   ["dragenter","dragover"].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add("over")}));
   ["dragleave","drop"].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove("over")}));
   d.addEventListener("drop",e=>read(e.dataTransfer.files[0]));
 }
+/* Nmap and Nessus reports become scope lines, added below what is already there */
+const isReport=f=>/\.(xml|nessus)$/i.test(f.name);
+const IMPORT_MAX=100*1024*1024;
+async function importReport(f){
+  const note=$("#importNote"),say=(t,bad)=>{note.hidden=false;note.textContent=t;note.style.color=bad?"var(--bad)":""};
+  if(f.size>IMPORT_MAX)return say("This file is too large to import here. Use: python webscan_cli.py --import FILE",true);
+  say(`Reading ${f.name}...`);
+  try{
+    const r=await api("/api/import",{name:f.name,text:await f.text()});
+    if(!r.count)return say(`Nothing to add. ${r.summary}`,true);
+    const box=$("#scope"),now=box.value.replace(/\s+$/,"");
+    box.value=(now?now+"\n":"")+r.block;box.dispatchEvent(new Event("input"));
+    say(`Added to the scope. ${r.summary} Check the list and your exclusions before starting.`);
+  }catch(e){say(e.message,true)}
+}
+$("#loadImport").onclick=()=>$("#fileImport").click();
+$("#fileImport").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)importReport(f)};
 wireFile("#loadScope","#fileScope",$("#scope"),"#dropScope"); wireFile("#loadExcl","#fileExcl",$("#excl"),"#dropExcl");
-["scope","excl"].forEach(id=>{const k="webscan_"+id;$("#"+id).value=localStorage.getItem(k)||"";$("#"+id).addEventListener("input",()=>{localStorage.setItem(k,$("#"+id).value);est()})});
+["scope","excl"].forEach(id=>{const k="webscan_"+id;$("#"+id).value=localStorage.getItem(k)||"";$("#"+id).addEventListener("input",()=>{try{localStorage.setItem(k,$("#"+id).value)}catch{localStorage.removeItem(k)}est()})});
 
 const codeSel=()=>$$("#codes .chip.on").map(c=>+c.dataset.c);
 try{const sv=JSON.parse(localStorage.getItem("webscan_codes")||"[200]");$$("#codes .chip").forEach(c=>c.classList.toggle("on",c.dataset.c==="200"||sv.includes(+c.dataset.c)))}catch{}
@@ -445,7 +495,14 @@ $("#allports").checked=localStorage.getItem("webscan_allports")==="1";$("#allpor
 /* settings: which extra things a scan checks */
 const OLD_PORT_KEYS={common:"webscan_pcom",ot:"webscan_pot"};   // keep port lists typed in earlier versions
 function defaultSettings(){
-  return{shots:false,greetings:false,per_host:1,groups:Object.fromEntries(GROUPS.map(g=>[g.id,{on:g.on,ports:""}]))};
+  return{shots:false,shot_codes:[200],greetings:false,cert_logs:true,review_subs:false,per_host:1,groups:Object.fromEntries(GROUPS.map(g=>[g.id,{on:g.on,ports:""}]))};
+}
+const SHOT_CODES=[200,301,302,303,307,308,401,403,404,500,503];   // 3xx: the destination, only if in scope
+/* a status that is not recorded gives no row, so there is nothing to picture */
+function shotNote(){
+  const missing=settings.shot_codes.filter(c=>!codeSel().includes(c));
+  $("#shotNote").textContent=(missing.length?`Not being recorded, so not pictured: ${missing.join(", ")}. Select them under "Response codes to record" on the Scan tab. `:"")
+    +"A 401 that opens a browser sign-in box cannot be pictured. For a redirect (3xx), the destination is pictured, only if its host is in your scope and not excluded.";
 }
 function loadSettings(){
   const d=defaultSettings();
@@ -455,7 +512,8 @@ function loadSettings(){
     if(x)d.groups[g.id]={on:x.on===true,ports:String(x.ports||"")};
     else if(OLD_PORT_KEYS[g.id])d.groups[g.id].ports=localStorage.getItem(OLD_PORT_KEYS[g.id])||"";
   });
-  if(sv){d.greetings=sv.greetings===true;d.shots=sv.shots===true;d.per_host=Math.min(10,Math.max(1,parseInt(sv.per_host)||1))}
+  if(sv&&Array.isArray(sv.shot_codes)){const c=sv.shot_codes.map(Number).filter(n=>SHOT_CODES.includes(n));if(c.length)d.shot_codes=c}
+  if(sv){d.review_subs=sv.review_subs===true;d.cert_logs=sv.cert_logs!==false;d.greetings=sv.greetings===true;d.shots=sv.shots===true;d.per_host=Math.min(10,Math.max(1,parseInt(sv.per_host)||1))}
   return d;
 }
 let settings=loadSettings();
@@ -463,21 +521,31 @@ const saveSettings=()=>localStorage.setItem("webscan_settings",JSON.stringify(se
 const enabledGroups=()=>GROUPS.filter(g=>settings.groups[g.id].on&&(g.ports.length||settings.groups[g.id].ports.trim())).map(g=>g.id);
 function renderSummary(){
   const on=GROUPS.filter(g=>enabledGroups().includes(g.id)).map(g=>g.label);
-  $("#checkSummary").textContent=`Extra checks: ${on.join(", ")||"none"} | Screenshots: ${settings.shots?"on":"off"}${settings.greetings?" | Greetings: on":""}.`;
+  $("#checkSummary").textContent=`Extra checks: ${on.join(", ")||"none"} | Screenshots: ${settings.shots?"on (HTTP "+settings.shot_codes.join(", ")+")":"off"}${settings.greetings?" | Greetings: on":""}.`;
 }
 function renderSettings(){
   $("#groupList").innerHTML=GROUPS.map(g=>`<div class="group"><label class="switch"><input type="checkbox" data-g="${g.id}" ${settings.groups[g.id].on?"checked":""}><span class="trk"></span>
     <span><b>${esc(g.label)}</b><small>${esc(g.help)}</small></span></label>
     <input type="text" data-p="${g.id}" aria-label="${esc(g.label)} port list" value="${esc(settings.groups[g.id].ports)}" placeholder="${esc(g.ports.join(", ")||"e.g. 8008, 5000-5005")}"></div>`).join("");
-  $("#shots").checked=settings.shots;$("#greetings").checked=settings.greetings;$("#perHost").value=settings.per_host;
+  $$("#shotCodes .chip").forEach(c=>c.classList.toggle("on",settings.shot_codes.includes(+c.dataset.c)));
+  $("#shots").checked=settings.shots;$("#greetings").checked=settings.greetings;$("#certLogs").checked=settings.cert_logs;$("#reviewSubs").checked=settings.review_subs;$("#perHost").value=settings.per_host;
 }
-function settingsChanged(){saveSettings();renderSummary();renderRows()}
+function settingsChanged(){saveSettings();renderSummary();shotNote();renderRows();if(estWild.length)est()}
+$$("#shotCodes .chip").forEach(c=>c.onclick=()=>{
+  const n=+c.dataset.c,now=settings.shot_codes,next=now.includes(n)?now.filter(x=>x!==n):[...now,n].sort();
+  if(!next.length)return toast("Choose at least one status, or turn screenshots off");
+  settings.shot_codes=next;c.classList.toggle("on",next.includes(n));settingsChanged();
+});
+$("#toSettings").addEventListener("click",shotNote);
+document.addEventListener("click",e=>{if(e.target.closest("#codes,nav,header"))setTimeout(shotNote,0)});
 $("#groupList").addEventListener("input",e=>{
   const t=e.target;
   if(t.dataset.g)settings.groups[t.dataset.g].on=t.checked;
   if(t.dataset.p)settings.groups[t.dataset.p].ports=t.value;
   settingsChanged();
 });
+$("#reviewSubs").onchange=e=>{settings.review_subs=e.target.checked;settingsChanged()};
+$("#certLogs").onchange=e=>{settings.cert_logs=e.target.checked;settingsChanged()};
 $("#greetings").onchange=e=>{settings.greetings=e.target.checked;settingsChanged()};
 $("#shots").onchange=e=>{settings.shots=e.target.checked;settingsChanged()};
 $("#perHost").onchange=e=>{settings.per_host=Math.min(10,Math.max(1,parseInt(e.target.value)||1));e.target.value=settings.per_host;settingsChanged()};
@@ -485,21 +553,25 @@ $("#resetSettings").onclick=()=>{["webscan_pcom","webscan_pot"].forEach(k=>local
 $("#toSettings").onclick=()=>show("settings");
 
 /* estimate */
-let estT,estOK=false,estN=0;
+let estT,estOK=false,estN=0,estWild=[];
 function est(){
-  clearTimeout(estT);
+  clearTimeout(estT);estOK=false;
   estT=setTimeout(async()=>{
     const scope=$("#scope").value.trim(), box=$("#est");
     if(!scope){box.innerHTML="";estOK=false;return}
     try{
       const r=await api("/api/estimate",{scope:$("#scope").value,exclude:$("#excl").value});
-      estN=r.targets;estOK=r.targets>0;
+      estN=r.targets;estWild=r.wildcards;estOK=r.targets>0||estWild.length>0;
       let h=`<b>${r.targets.toLocaleString()}${r.capped?"+":""}</b> hosts to scan`;
       if(r.excluded)h+=` | ${r.excluded.toLocaleString()} excluded`;
       if(r.targets>65536)h+=` <span class="w">| large scope, this will take a while</span>`;
       if(r.invalid.length)h+=`<br><span class="e">Invalid scope line(s): ${r.invalid.map(esc).join(", ")}</span>`;
       if(r.bad_exclusions.length)h+=`<br><span class="e">Invalid exclusion(s): ${r.bad_exclusions.map(esc).join(", ")}</span>`;
       if(!r.targets)h=`<span class="e">No valid targets in scope</span>`+(r.invalid.length?`<br>`+h.split("<br>").slice(1).join("<br>"):"");
+      if(estWild.length){
+        const probs=h.includes("<br>")?"<br>"+h.split("<br>").slice(1).join("<br>"):"";
+        h=(r.targets?h.split("<br>")[0]+"<br>":"")+`<span class="w">Start will search for subdomains of ${estWild.map(esc).join(", ")}${settings.review_subs?" and pause so you can check them":", then scan them"}</span>`+probs;
+      }
       box.innerHTML=h;
     }catch(e){box.textContent=e.message}
   },300);
@@ -513,13 +585,40 @@ $("#go").onclick=async()=>{
   if(lastState==="running"||lastState==="preparing"||lastState==="stopping"){
     if(lastState!=="stopping"){await api("/api/stop",{});toast("Stopping... saving partial results")}return}
   if(!estOK){toast("Add a valid scope first");return}
+  if(searching)return;
+  if(estWild.length&&!await findSubdomains())return;   // true: go straight on to the scan
   if(estN>65536&&!confirm(`That's ${estN.toLocaleString()} hosts. Continue?`))return;
   rows=[];rowNext=0;logNext=0;clearMisses();rowLimit=ROW_STEP;scanGroups=enabledGroups();$("#log").textContent="";renderRows();
   try{
-    const r=await api("/api/start",{scope:$("#scope").value,exclude:$("#excl").value,threads:$("#threads").value,conn_timeout:$("#cto").value,http_timeout:$("#hto").value,name:$("#sname").value,codes:codeSel(),shots:settings.shots,web_ports:pweb.value,groups:settings.groups,per_host:settings.per_host,greetings:settings.greetings,all_ports:$("#allports").checked});
+    const r=await api("/api/start",{scope:$("#scope").value,exclude:$("#excl").value,threads:$("#threads").value,conn_timeout:$("#cto").value,http_timeout:$("#hto").value,name:$("#sname").value,codes:codeSel(),shots:settings.shots,shot_codes:settings.shot_codes,web_ports:pweb.value,groups:settings.groups,per_host:settings.per_host,greetings:settings.greetings,all_ports:$("#allports").checked});
     curFile=r.filename;startPoll();
   }catch(e){toast(e.message)}
 };
+let searching=false;
+/* Fills the scope with what was found. Returns true if the scan should start now. */
+async function findSubdomains(){
+  const box=$("#scope"),sent=box.value,excl=$("#excl").value,btn=$("#go"),note=$("#importNote");
+  const say=(t,bad)=>{note.hidden=false;note.textContent=t;note.style.color=bad?"var(--bad)":""};
+  const changed=text=>box.value!==text||$("#excl").value!==excl;
+  const stop="The scope or exclusions changed during the search, so nothing was scanned. Press Start again.";
+  searching=true;btn.disabled=true;btn.textContent="Finding subdomains...";
+  say("Searching for subdomains. This can take a minute. Nothing is being scanned yet.");
+  try{
+    const r=await api("/api/subdomains",{scope:sent,cert_logs:settings.cert_logs});
+    if(changed(sent)){say(stop,true);return false}
+    box.value=r.scope;box.dispatchEvent(new Event("input"));
+    const found=[`Found ${r.count} subdomain(s), now listed in the scope.`,...r.notes,"This search cannot find every subdomain."];
+    // counted now, because the preview under the box updates a moment later
+    const e=await api("/api/estimate",{scope:r.scope,exclude:excl});
+    if(changed(r.scope)){say(stop,true);return false}
+    estN=e.targets;estWild=e.wildcards;estOK=e.targets>0||estWild.length>0;
+    if(!e.targets||estWild.length||e.bad_exclusions.length){say([...found,"Nothing has been scanned. Check the messages below the scope."].join(" "),true);return false}
+    if(settings.review_subs){say([...found,"Nothing has been scanned. Delete anything you are not authorized to scan, then press Start."].join(" "));return false}
+    say(found.join(" "));
+    return true;
+  }catch(e){say(e.message,true);return false}
+  finally{searching=false;setBtn()}
+}
 function startPoll(){clearInterval(poll);poll=setInterval(tick,1000);tick()}
 let ticking=false;
 async function tick(){
@@ -532,7 +631,7 @@ async function tick(){
   if(s.misses.length||s.miss_total!==missTotal){misses.push(...s.misses);missNext=s.miss_next;missTotal=s.miss_total;renderMisses()}
   if(s.logs.length){const l=$("#log");l.textContent+=s.logs.join("\n")+"\n";l.scrollTop=l.scrollHeight}
   logNext=s.log_next;curFile=s.filename;
-  const pct=s.total?Math.min(100,s.checked/s.total*100):0, rate=s.elapsed>2?s.checked/s.elapsed:0;
+  const pct=s.total?Math.min(100,s.checked/s.total*100):0, rate=s.elapsed>2?(s.checked-(s.skipped||0))/s.elapsed:0;
   $("#tChecked").textContent=s.checked.toLocaleString();$("#tFound").textContent=s.found;$("#tOt").textContent=s.ot_hosts;
   const live=["running","preparing","stopping"].includes(s.state);
   $("#tRate").textContent=rate?rate.toFixed(rate<10?1:0):"-";
@@ -543,12 +642,12 @@ async function tick(){
   $("#stLeft").textContent=`${s.checked.toLocaleString()} of ${s.total.toLocaleString()} hosts | ${pct.toFixed(pct<10?1:0)}%`;
   $("#stRight").textContent=`Elapsed ${fmtT(s.elapsed)}`+(live?"":` | saved as ${s.filename}`);
   setBtn();
-  if(!live){clearInterval(poll);poll=null;if(s.state==="done")toast(`Scan complete: ${s.found} web host(s)`)}
+  if(!live){forgetMissing();if($("#groupBy").value==="looks")renderRows();clearInterval(poll);poll=null;if(s.state==="done")toast(`Scan complete: ${s.found} web host(s)`)}
 }
 function setBtn(){
   const b=$("#go"),live=["running","preparing","stopping"].includes(lastState);
   b.className="btn "+(live?"danger":"primary");b.textContent=lastState==="stopping"?"Stopping...":live?"■ Stop scan":"▶ Start scan";b.disabled=lastState==="stopping";document.body.classList.toggle("scanning",live);
-  $("#exportCsv").disabled=$("#exportHtml").disabled=$("#exportXlsx").disabled=!rows.length;$("#toCompare").disabled=!curFile;
+  $("#exportCsv").disabled=$("#exportHtml").disabled=$("#exportXlsx").disabled=$("#exportAssess").disabled=!rows.length;$("#toCompare").disabled=!curFile;
 }
 
 /* results table: port columns follow what the shown scan actually checked */
@@ -559,7 +658,7 @@ function renderMisses(){
   $("#missTitle").textContent=`Web ports without a result (${missTotal.toLocaleString()})`;
   const list=[...misses].sort((a,b)=>b.open-a.open||ipKey(a.ip)-ipKey(b.ip)||a.port-b.port).slice(0,MISS_SHOWN);
   $("#missNote").textContent=(list.length<missTotal?`Showing ${list.length} of ${missTotal.toLocaleString()}, open ports first. `:"")+"Kept only until the next scan or restart; not saved or exported.";
-  $("#missBody").innerHTML=list.map(m=>`<tr><td class="ip">${esc(m.ip)}</td><td>${esc(m.port)}</td><td>${esc(m.scheme)}</td><td>${esc(m.reason)}</td></tr>`).join("");
+  $("#missBody").innerHTML=list.map(m=>`<tr><td class="ip">${esc(m.ip)}${m.name?`<br><span class="diffnote">${esc(m.name)}</span>`:""}</td><td>${esc(m.port)}</td><td>${esc(m.scheme)}</td><td>${esc(m.reason)}</td></tr>`).join("");
 }
 const clearMisses=()=>{misses=[];missNext=0;missTotal=0;renderMisses()};
 let scanGroups=null;   // groups of the running or viewed scan; null = none yet, so follow Settings
@@ -582,6 +681,8 @@ const sc=c=>c?`<span class="sc ${/^[1-5]/.test(c)?"s"+String(c)[0]:""}">${esc(c)
 const isRisk=r=>GROUPS.some(g=>g.id!=="ot"&&portList(r[g.id+"_ports"]).some(p=>RISK.has(+p)));
 $("#tbl thead").onclick=e=>{const th=e.target.closest("th[data-k]");if(!th)return;const k=th.dataset.k;sortD=sortK===k?-sortD:1;sortK=k;renderRows()};
 $("#q").oninput=renderRows;
+$("#fCategory").onchange=renderRows;
+const catsOf=r=>String(r.category||"").split("; ").filter(Boolean);
 function setFilter(f){filt=f;$$("#chips .chip").forEach(x=>x.classList.toggle("on",x.dataset.f===f))}
 $$("#chips .chip").forEach(c=>c.onclick=()=>{setFilter(c.dataset.f);renderRows()});
 let shown=[];
@@ -590,42 +691,225 @@ function renderRows(){
   const groups=viewGroups(),ids=groups.map(g=>g.id),hasOt=ids.includes("ot"),hasRisk=ids.some(i=>i!=="ot");
   $("#tOtTile").hidden=$("#chipOt").hidden=$("#legOt").hidden=!hasOt;$("#chipRisk").hidden=!hasRisk;
   if((filt==="ot"&&!hasOt)||(filt==="risk"&&!hasRisk))setFilter("all");
-  const cols=[["ip","IP"],["status","Status"],["url","URL"],["title","Title"],["server","Server"],...groups.map(g=>[g.id+"_ports",shortLabel(g)])];
+  const cats=[...new Set(rows.flatMap(r=>catsOf(r)))].sort(),pick=$("#fCategory");
+  const want=cats.includes(pick.value)?pick.value:"";
+  pick.hidden=!cats.length;
+  pick.innerHTML='<option value="">All categories</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)} (${rows.filter(r=>catsOf(r).includes(c)).length})</option>`).join("");
+  pick.value=want;
+  const cols=[["ip","IP"],["status","Status"],["url","URL"],["cves","CVEs"],["title","Title"],["category","Category"],["server","Server"],...groups.map(g=>[g.id+"_ports",shortLabel(g)])];
   if(!cols.some(c=>c[0]===sortK)){sortK="ip";sortD=1}
   $("#tbl thead").innerHTML="<tr>"+cols.map(([k,l])=>`<th data-k="${k}">${esc(l)}<span class="ar">${k===sortK?(sortD>0?" ▲":" ▼"):""}</span></th>`).join("")+"</tr>";
   const q=$("#q").value.toLowerCase();
-  const list=rows.filter(r=>(!q||[r.ip,r.title,r.server,r.url].join(" ").toLowerCase().includes(q))&&
-    (filt==="all"||(filt==="ot"&&+r.ot_count>0)||(filt==="risk"&&isRisk(r))));
-  const val=r=>sortK==="ip"?ipKey(r.ip):sortK==="status"?+r.status||0:String(r[sortK]??"").toLowerCase();
+  const list=rows.filter(r=>(!q||[r.ip,r.title,r.server,r.url,r.category,r.redirect,cveWords(r)].join(" ").toLowerCase().includes(q))&&
+    (!want||catsOf(r).includes(want))&&(filt==="all"||(filt==="ot"&&+r.ot_count>0)||(filt==="risk"&&isRisk(r))));
+  const val=r=>sortK==="cves"?cveRank(r):sortK==="ip"?ipKey(r.ip):sortK==="status"?+r.status||0:String(r[sortK]??"").toLowerCase();
   shown=list.map(r=>[val(r),r]).sort((a,b)=>(a[0]<b[0]?-1:a[0]>b[0]?1:0)*sortD).map(k=>k[1]);   // each key worked out once
-  $("#tbl tbody").innerHTML=list.length?shown.slice(0,rowLimit).map((r,i)=>`<tr data-i="${i}"><td class="ip">${esc(r.ip)}</td><td>${sc(r.status)}</td><td>${link(r.url)}</td><td>${esc(r.title)||'<span style="color:var(--mute)">-</span>'}</td><td>${esc(r.server)}</td>${groups.map(g=>`<td>${groupCell(r,g)}</td>`).join("")}</tr>`).join("")+(list.length>rowLimit?`<tr><td colspan="${cols.length}" class="more">Showing ${rowLimit.toLocaleString()} of ${list.length.toLocaleString()} rows. <button type="button" class="btn sm" id="moreRows">Show ${ROW_STEP.toLocaleString()} more</button></td></tr>`:""):`<tr><td colspan="${cols.length}" class="empty">${rows.length?"No hosts match the filter":"No results yet. Start a scan or open one from History"}</td></tr>`;
+  const grouped=applyGroups();            // reorders shown, and says where each group starts
+  $("#tbl tbody").innerHTML=list.length?shown.slice(0,rowLimit).map((r,i)=>(grouped.head[i]?groupRow(grouped.head[i],cols.length):"")+(grouped.hidden.has(i)?"":`<tr data-i="${i}"><td class="ip">${esc(r.ip)}</td><td>${sc(r.status)}</td><td>${link(r.url)}${r.redirect?`<div class="diffnote">redirects to ${esc(r.redirect)}</div>`:""}</td><td class="cvecell">${cveCell(r)}</td><td>${esc(r.title)||'<span style="color:var(--mute)">-</span>'}</td><td>${catsOf(r).map(c=>`<span class="tag">${esc(c)}</span>`).join("")||'<span style="color:var(--mute)">-</span>'}</td><td>${esc(r.server)}</td>${groups.map(g=>`<td>${groupCell(r,g)}</td>`).join("")}</tr>`)).join("")+(list.length>rowLimit?`<tr><td colspan="${cols.length}" class="more">Showing ${rowLimit.toLocaleString()} of ${list.length.toLocaleString()} rows. <button type="button" class="btn sm" id="moreRows">Show ${ROW_STEP.toLocaleString()} more</button></td></tr>`:""):`<tr><td colspan="${cols.length}" class="empty">${rows.length?"No hosts match the filter":"No results yet. Start a scan or open one from History"}</td></tr>`;
   $("#tEndpoints").textContent=rows.length;   // all rows, whatever the search or filter shows
   $("#rcount").textContent=rows.length?`${list.length} of ${rows.length} ${new Set(rows.map(r=>r.ip)).size<rows.length?"results":"hosts"}`:"";
-  $("#exportCsv").disabled=$("#exportHtml").disabled=$("#exportXlsx").disabled=!rows.length;
+  $("#exportCsv").disabled=$("#exportHtml").disabled=$("#exportXlsx").disabled=$("#exportAssess").disabled=!rows.length;
+  wantCves();
 }
 $("#toCompare").onclick=async()=>{await loadHistory();$("#selNew").value=curFile;show("compare")};
 
+/* CVEs beside each result. Worked out by WebScan from what the scan saved; nothing is sent to a host. */
+let cveData=null,cveFor="",cveBusy=false,cveTimer=null,cveAt=0;
+const resultKey=r=>[r.ip,r.port,String(r.name||"").toLowerCase(),r.url].join("|");
+function wantCves(){
+  if(!curFile||!rows.length)return;
+  const stamp=curFile+"#"+rows.length;
+  if(stamp===cveFor||cveBusy||cveTimer)return;
+  // no more than one request every few seconds while a scan is adding rows
+  cveTimer=setTimeout(async()=>{
+    cveTimer=null;cveBusy=true;cveAt=Date.now();
+    const file=curFile,asked=file+"#"+rows.length;
+    try{
+      const d=await api("/api/result-findings?name="+encodeURIComponent(file));
+      if(curFile===file){d.file=file;d.map=new Map(d.results.map(x=>[resultKey(x),x]));cveData=d;cveFor=asked}
+    }catch{cveFor=asked}              // the cell keeps saying it is not known
+    cveBusy=false;
+    if(curFile===file)renderRows();
+  },Math.max(150,3000-(Date.now()-cveAt)));
+}
+const cveEntry=r=>cveData&&cveData.file===curFile?cveData.map.get(resultKey(r)):null;
+/* one list for several pieces of software, in the same order as each: known exploited, then score */
+function cveList(parts){
+  const all=parts.flatMap(p=>cveData.software[p.key].cves.map(c=>({...c,software:cveData.software[p.key].name,port:p.port})));
+  return all.sort((a,b)=>b.kev-a.kev||(b.cvss||0)-(a.cvss||0)||(b.epss||0)-(a.epss||0)||a.id.localeCompare(b.id));
+}
+const cveWords=r=>{const e=cveEntry(r);return e?cveList([...e.here,...e.elsewhere]).map(c=>c.id).join(" "):""};
+function cveRank(r){           // known exploited here first, then the highest score here, then how many
+  const e=cveEntry(r);if(!e)return -1;
+  const l=cveList(e.here);
+  return l.filter(c=>c.kev).length*1e7+(l.length?Math.max(...l.map(c=>c.cvss||0))*1e5:0)+l.length;
+}
+const cveScore=c=>c.cvss==null?"no score":`CVSS ${c.cvss}`;
+const SEVERITIES=["critical","high","medium","low"];
+/* counts by severity, with known exploited first (those are also counted in their severity) */
+function cveBadges(l,short){
+  const word=k=>short?({critical:"crit",medium:"med",unrated:"unrated"}[k]||k):k;
+  const n={};
+  for(const c of l){const k=SEVERITIES.includes(c.severity)?c.severity:"unrated";n[k]=(n[k]||0)+1}
+  const kev=l.filter(c=>c.kev).length;
+  return(kev?`<span class="sev kev" title="On CISA's known exploited list">${kev} ${short?"KEV":"exploited"}</span>`:"")
+    +[...SEVERITIES,"unrated"].filter(k=>n[k]).map(k=>`<span class="sev ${k}">${n[k]} ${word(k)}</span>`).join("");
+}
+function cveCell(r){
+  const quiet=t=>`<span class="diffnote">${t}</span>`;
+  if(cveData&&cveData.file===curFile&&!cveData.available)return quiet("no database");
+  const e=cveEntry(r);if(!e)return quiet("checking...");
+  const here=cveList(e.here),other=cveList(e.elsewhere);
+  let h="";
+  if(here.length)h=`<span class="sevs">${cveBadges(here,true)}</span>`;
+  else if(e.here.length)h=quiet(e.here.some(p=>cveData.software[p.key].compared)?"none matched":"version too vague");
+  else h=quiet(e.unread.length||r.server?"not recognised":"no version seen");
+  if(other.length){const ports=[...new Set(e.elsewhere.map(p=>p.port))].join(", "),kev=other.filter(c=>c.kev).length;
+    h+=`<span class="otherports" title="On other ports of this address: ${esc(ports)}">+ ${other.length} on other ports${kev?` <b>(${kev} exploited)</b>`:""}</span>`}
+  return here.length||other.length?`<button type="button" class="cvebtn" data-cve title="Show these CVEs">${h}</button>`:h;
+}
+const nvd=id=>/^CVE-\d{4}-\d+$/.test(id)?`<a href="https://nvd.nist.gov/vuln/detail/${id}" target="_blank" rel="noopener">${id}</a>`:esc(id);
+/* the list for one result, for the side panel */
+const openGroups=new Set();
+document.addEventListener("toggle",e=>{const d=e.target;if(d.dataset&&d.dataset.k)d.open?openGroups.add(d.dataset.k):openGroups.delete(d.dataset.k)},true);
+function cveSection(r){
+  const e=cveEntry(r);
+  if(!e)return `<h4>Possible CVEs</h4><div class="diffnote">${cveData&&!cveData.available?"No vulnerability database was found.":"Not worked out yet."}</div>`;
+  const block=(title,parts,none)=>{
+    let h=`<h4>${title}</h4>`;
+    if(!parts.length)return h+`<div class="diffnote">${none}</div>`;
+    for(const p of parts){
+      const s=cveData.software[p.key],key=`${resultKey(r)}|${p.key}|${p.port}`;
+      const label=`<b>${esc(s.name)}</b> <span class="diffnote">port ${esc(p.port)} | ${esc(s.confidence)} confidence</span>`;
+      if(!s.cves.length){h+=`<div class="cvegroup none">${label}<div class="diffnote">${s.compared?"No CVEs matched this version.":"The version is too vague to compare."}</div></div>`;continue}
+      h+=`<details class="cvegroup" data-k="${esc(key)}"${openGroups.has(key)?" open":""}><summary>${label}<span class="sevs">${cveBadges(s.cves)}</span></summary><table class="hdrs cvetbl">${s.cves.map(c=>`<tr><td>${nvd(c.id)}${c.kev?'<br><span class="sev kev">exploited</span>':""}</td><td>${cveScore(c)}${c.epss==null?"":`<br><span class="diffnote">EPSS ${(c.epss*100).toFixed(1)}%</span>`}</td><td><div class="cvetitle">${esc(c.title)}</div><div class="diffnote">${esc(c.access)}${c.doubtful?" (needs a closer look)":""}</div><details><summary>Description</summary><div class="diffnote">${esc(c.about)}</div></details></td></tr>`).join("")}</table></details>`;
+    }
+    return h;
+  };
+  let h=block("Possible CVEs for this endpoint",e.here,e.unread.length?`Not recognised: ${e.unread.map(esc).join(" | ")}`:"No recognised software version was seen on this port.");
+  if(e.elsewhere.length)h+=block("On other ports of this address (from greetings)",e.elsewhere,"");
+  return h+`<div class="diffnote" style="margin-top:8px">Matched from version banners and not verified. No match does not mean safe. The Findings tab also lists open ports and ATT&amp;CK codes.</div>`;
+}
+/* opened from the CVE cell: shows what is saved, and does not contact the host */
+function openCves(r){
+  $("#dTitle").textContent=r.name?`${r.ip} (${r.name})`:r.ip;$("#dSub").textContent=r.url;
+  $("#drawer").classList.add("on");$("#drawerBg").classList.add("on");
+  $("#dBody").innerHTML=cveSection(r)+`<div style="margin-top:14px"><button type="button" class="btn sm" id="dMore" title="Sends a new request to this host">Host details and live banner</button></div>`;
+
+  $("#dMore").onclick=()=>openDrawer(r);
+}
+
+/* grouping: by similar title and server, or by how the screenshots look */
+const closedGroups=new Set();
+$("#groupBy").onchange=()=>{closedGroups.clear();forgetMissing();rowLimit=ROW_STEP;renderRows()};
+const plainTitle=t=>String(t||"").toLowerCase().replace(/\S*\d\S*/g,"#").replace(/\s+/g," ").trim();
+const product=s=>String(s||"").toLowerCase().split(/[\/ (]/)[0];
+function applyGroups(){
+  const mode=$("#groupBy").value,none={head:{},hidden:new Set()};
+  $("#groupNote").hidden=true;
+  if(!mode||!shown.length)return none;
+  let keyOf;
+  if(mode==="similar"){
+    keyOf=r=>{const t=plainTitle(r.title),s=product(r.server);
+      return{key:`${t}\u0000${s}`,label:`${r.title||"(no title)"} | ${r.server?s:"(no server header)"}`}};
+  }else keyOf=lookGroups(shown);
+  const found=new Map();
+  for(const r of shown){const g=keyOf(r);if(!found.has(g.key))found.set(g.key,{...g,rows:[]});found.get(g.key).rows.push(r)}
+  // biggest groups first; results that cannot be compared go last
+  const list=[...found.values()].sort((a,b)=>!!a.last-!!b.last||b.rows.length-a.rows.length);
+  shown=[];
+  for(const g of list){
+    none.head[shown.length]=g;g.closed=closedGroups.has(g.key);
+    for(const r of g.rows){if(g.closed)none.hidden.add(shown.length);shown.push(r)}
+  }
+  return none;
+}
+const groupRow=(g,span)=>`<tr class="grp" data-g="${esc(g.key)}"><td colspan="${span}">${g.closed?"▸":"▾"} ${g.thumb?`<img src="${g.thumb}" alt="">`:""}${esc(g.label)}<span class="diffnote">${g.rows.length.toLocaleString()} result${g.rows.length===1?"":"s"}</span></td></tr>`;
+
+/* Looks: each picture is shrunk to LW x LH. Two match when the page colour is close and few of
+   the pixels that are not page colour differ, so two mostly blank pages with different text stay apart. */
+const LW=128,LH=80,LOOK_MAX=1500,LOOK_SAME=0.25;
+const looks=new Map();                  // shot address -> picture data, or null when there is none
+let lookBusy=false;
+const shotQuery=r=>{const m=safeUrl(r.url).match(/^(https?):\/\/[^/:]+(?::(\d+))?/i);if(!m)return null;
+  const scheme=m[1].toLowerCase();return`/api/shot?scan=${encodeURIComponent(curFile||"")}&ip=${encodeURIComponent(r.ip)}&port=${m[2]||(scheme==="https"?443:80)}&scheme=${scheme}&name=${encodeURIComponent(r.name||"")}`};
+const forgetMissing=()=>{for(const[k,v]of looks)if(!v)looks.delete(k)};
+async function readLook(url){
+  const x=await fetch(url,{headers:{"X-Token":TOKEN}});if(!x.ok)return null;
+  const blob=await x.blob(),bmp=await createImageBitmap(blob);
+  const c=document.createElement("canvas");c.width=LW;c.height=LH;
+  const d=c.getContext("2d",{willReadFrequently:true});d.imageSmoothingQuality="high";d.drawImage(bmp,0,0,LW,LH);bmp.close();
+  const px=d.getImageData(0,0,LW,LH).data,seen=new Map();
+  for(let i=0;i<px.length;i+=4){const k=(px[i]>>4)<<8|(px[i+1]>>4)<<4|px[i+2]>>4;const e=seen.get(k)||[0,i];e[0]++;seen.set(k,e)}
+  const at=[...seen.values()].reduce((a,b)=>b[0]>a[0]?b:a)[1],page=[px[at],px[at+1],px[at+2]];
+  const ink=new Uint8Array(LW*LH);
+  for(let i=0,n=0;i<px.length;i+=4,n++)ink[n]=Math.max(Math.abs(px[i]-page[0]),Math.abs(px[i+1]-page[1]),Math.abs(px[i+2]-page[2]))>12?1:0;
+  const t=document.createElement("canvas");t.width=192;t.height=120;t.getContext("2d").drawImage(c,0,0,192,120);
+  return{px,page,ink,thumb:t.toDataURL("image/png")};
+}
+function lookDistance(a,b){
+  if(Math.max(...a.page.map((v,i)=>Math.abs(v-b.page[i])))>20)return 1;
+  let differ=0,union=0;
+  for(let n=0,i=0;n<LW*LH;n++,i+=4){
+    if(!(a.ink[n]|b.ink[n]))continue;
+    union++;
+    if(Math.max(Math.abs(a.px[i]-b.px[i]),Math.abs(a.px[i+1]-b.px[i+1]),Math.abs(a.px[i+2]-b.px[i+2]))>24)differ++;
+  }
+  return differ/Math.max(union,LW*LH*0.01);
+}
+async function loadLooks(urls){
+  lookBusy=true;let next=0,done=0;
+  const worker=async()=>{while(next<urls.length){const u=urls[next++];
+    try{looks.set(u,await readLook(u))}catch{looks.set(u,null)}
+    if(++done%25===0)$("#groupNote").textContent=`Comparing screenshots: ${done} of ${urls.length}`}};
+  await Promise.all(Array.from({length:6},worker));
+  lookBusy=false;renderRows();
+}
+const lookCache=new WeakMap();          // picture -> the first picture of its group
+let leaders=[];
+function lookGroups(list){
+  const urls=new Map(list.map(r=>[r,shotQuery(r)]));
+  const want=[...new Set([...urls.values()].filter(Boolean))];
+  const todo=want.slice(0,LOOK_MAX).filter(u=>!looks.has(u));
+  if(todo.length&&!lookBusy)loadLooks(todo);
+  // placed in a fixed order, so the groups do not shuffle when the table is sorted another way
+  for(const u of [...want].sort()){
+    const p=looks.get(u);if(!p||lookCache.has(p))continue;
+    let best=null,score=LOOK_SAME;
+    for(const l of leaders){const s=lookDistance(p,l.pic);if(s<score){best=l;score=s}}
+    if(!best){best={pic:p,id:leaders.length};leaders.push(best)}
+    lookCache.set(p,best);
+  }
+  const pictured=want.filter(u=>looks.get(u)).length;
+  $("#groupNote").hidden=false;
+  $("#groupNote").textContent=lookBusy?"Comparing screenshots...":(pictured?`${pictured.toLocaleString()} result(s) have a screenshot. Grouping by looks is approximate.`:"None of these results has a screenshot. Turn on screenshots in Settings before scanning, or capture one from a result.")
+    +(want.length>LOOK_MAX?` Only the first ${LOOK_MAX.toLocaleString()} are compared; filter to see others.`:"");
+  return r=>{const p=looks.get(urls.get(r)),l=p&&lookCache.get(p);
+    return l?{key:`look${l.id}`,label:`Looks like ${r.title||r.url}`,thumb:l.pic.thumb}:{key:"nolook",label:"No screenshot to compare",last:true}};
+}
+
 /* click a row -> banner drawer */
-$("#tbl tbody").onclick=e=>{if(e.target.id==="moreRows"){rowLimit+=ROW_STEP;renderRows();return}if(e.target.closest("a"))return;const tr=e.target.closest("tr[data-i]");if(tr)openDrawer(shown[+tr.dataset.i])};
+$("#tbl tbody").onclick=e=>{if(e.target.id==="moreRows"){rowLimit+=ROW_STEP;renderRows();return}
+  const head=e.target.closest("tr.grp");if(head){const k=head.dataset.g;closedGroups.has(k)?closedGroups.delete(k):closedGroups.add(k);renderRows();return}if(e.target.closest("a"))return;const tr=e.target.closest("tr[data-i]");if(tr)(e.target.closest("[data-cve]")?openCves:openDrawer)(shown[+tr.dataset.i])};
 const closeDrawer=()=>{$("#drawer").classList.remove("on");$("#drawerBg").classList.remove("on")};
-$("#dClose").onclick=closeDrawer;$("#drawerBg").onclick=closeDrawer;document.addEventListener("keydown",e=>e.key==="Escape"&&closeDrawer());
+$("#dClose").onclick=closeDrawer;$("#drawerBg").addEventListener("click",()=>openGroups.clear());$("#dClose").addEventListener("click",()=>openGroups.clear());$("#drawerBg").onclick=closeDrawer;document.addEventListener("keydown",e=>e.key==="Escape"&&closeDrawer());
 const kv=(k,v,m)=>v?`<dt>${k}</dt><dd class="${m?"m":""}">${esc(v)}</dd>`:"";
 async function openDrawer(r){
   const m=safeUrl(r.url).match(/^(https?):\/\/[^/:]+(?::(\d+))?/i);
   if(!m)return;
   const scheme=m[1].toLowerCase(),port=m[2]||(scheme==="https"?443:80);
-  $("#dTitle").textContent=r.ip;$("#dSub").textContent=r.url;
+  $("#dTitle").textContent=r.name?`${r.ip} (${r.name})`:r.ip;$("#dSub").textContent=r.url;
   $("#drawer").classList.add("on");$("#drawerBg").classList.add("on");
   const named=g=>{const l=portList(r[g.id+"_ports"]);return l.length?l.map(p=>`<span class="tag ${tagClass(g.id,p)}">${esc(p)}${g.names[p]?" | "+esc(g.names[p]):""}</span>`).join(""):'<span class="diffnote">none open</span>'};
   const checks=GROUPS.filter(g=>checkedOf(r).has(g.id)).map(g=>`<dt>${esc(shortLabel(g))}</dt><dd>${named(g)}</dd>`).join("")
     ||'<dt>Extra checks</dt><dd class="diffnote">none were on for this scan</dd>';
   const greet=String(r.greetings||"").split(" | ").filter(Boolean);
-  const top0=`<h4>Scan result</h4><dl class="kv">${kv("Status",String(r.status||""))}${kv("Title",r.title)}${kv("Server",r.server)}${checks}${greet.length?`<dt>Greetings</dt><dd class="m">${greet.map(esc).join("<br>")}</dd>`:""}</dl>`;
+  const top0=`<h4>Scan result</h4><dl class="kv">${kv("Status",String(r.status||""))}${r.redirect?kv("Redirects to",r.redirect):""}${kv("Title",r.title)}${kv("Server",r.server)}${kv("Category (a guess from the page)",r.category)}${checks}${greet.length?`<dt>Greetings</dt><dd class="m">${greet.map(esc).join("<br>")}</dd>`:""}</dl>`;
   const shotBox=`<h4>Screenshot</h4><div id="shotBox" class="diffnote">Loading...</div>`;
-  const top=top0+(+r.status===200?shotBox:"");
-  const curl=`curl -skI --max-time 5 ${r.url}`;
+  const top=top0+cveSection(r)+(SHOT_CODES.includes(+r.status)?shotBox:"");
+  const curl=`curl -skI --max-time 5 ${r.name?`--resolve ${r.name}:${port}:${r.ip} `:""}${r.url}`;
   $("#dBody").innerHTML=top+`<h4>Live banner</h4><div class="diffnote">Fetching from ${esc(r.url)}...</div>`;
-  let b;try{b=await api(`/api/banner?ip=${encodeURIComponent(r.ip)}&port=${port}&scheme=${scheme}`)}catch(e){b={error:e.message}}
+  let b;try{b=await api(`/api/banner?ip=${encodeURIComponent(r.ip)}&port=${port}&scheme=${scheme}&name=${encodeURIComponent(r.name||"")}`)}catch(e){b={error:e.message}}
   if(!$("#drawer").classList.contains("on")||$("#dSub").textContent!==r.url)return;
   let h=top+`<h4>Live banner</h4>`;
   if(b.error&&!b.status)h+=`<div class="diffnote" style="color:var(--bad)">Could not fetch: ${esc(b.error)}<br>The host may be offline or this is a saved scan.</div>`;
@@ -643,11 +927,12 @@ async function openDrawer(r){
 
 async function loadShot(r,port,scheme){
   const box=$("#shotBox");if(!box)return;
-  const url=`/api/shot?scan=${encodeURIComponent(curFile||"")}&ip=${r.ip}&port=${port}&scheme=${scheme}`;
+  const url=`/api/shot?scan=${encodeURIComponent(curFile||"")}&ip=${r.ip}&port=${port}&scheme=${scheme}&name=${encodeURIComponent(r.name||"")}`;
   const get=async()=>{const x=await fetch(url,{headers:{"X-Token":TOKEN}});return x.ok?URL.createObjectURL(await x.blob()):null};
   let u=await get();
+  if(!u&&/^3/.test(String(r.status))){box.textContent="No screenshot saved. A redirect is pictured only during a scan, when its destination is in scope. The activity log says why one was skipped.";return}
   if(!u){box.innerHTML=`No screenshot saved. <button class="btn sm" id="takeShot">Capture now</button>`;
-    $("#takeShot").onclick=async()=>{box.textContent="Capturing...";let er="";try{const j=await api("/api/shot-one",{scan:curFile,ip:r.ip,port,scheme});if(j&&!j.ok)er=j.browser?(j.error||"capture failed"):"no Chrome/Edge found"}catch{}u=await get();show2(u);if(er&&!u)box.innerHTML=`Capture failed: ${er}`};return}
+    $("#takeShot").onclick=async()=>{box.textContent="Capturing...";let er="";try{const j=await api("/api/shot-one",{scan:curFile,ip:r.ip,port,scheme,name:r.name||""});if(j&&!j.ok)er=j.browser?(j.error||"capture failed"):"no Chrome/Edge found"}catch{}u=await get();looks.delete(url);if(u&&$("#groupBy").value==="looks")renderRows();show2(u);if(er&&!u)box.innerHTML=`Capture failed: ${er}`};return}
   show2(u);
   function show2(u){const b=$("#shotBox");if(!b||$("#dSub").textContent!==r.url)return;
     b.innerHTML=u?`<a href="${u}" target="_blank"><img src="${u}" style="width:100%;border:1px solid var(--line);border-radius:6px"></a>`:"Capture failed (is Chrome/Edge installed?)"}
@@ -661,7 +946,16 @@ async function download(name){
 $("#exportCsv").onclick=()=>curFile&&download(curFile);
 async function exportAs(fmt){if(!curFile)return;const r=await fetch(`/api/export?name=${encodeURIComponent(curFile)}&fmt=${fmt}`,{headers:{"X-Token":TOKEN}});
   const a=document.createElement("a");a.href=URL.createObjectURL(await r.blob());a.download=curFile.replace(/\.csv$/,"")+(fmt==="xlsx"?".xlsx":"_report.html");a.click()}
-$("#exportHtml").onclick=()=>exportAs("html");$("#exportXlsx").onclick=()=>exportAs("xlsx");
+$("#exportHtml").onclick=()=>exportAs("html");
+$("#repAudience").value=localStorage.getItem("webscan_audience")||"executive";
+$("#repAudience").onchange=e=>localStorage.setItem("webscan_audience",e.target.value);
+$("#exportAssess").onclick=async()=>{
+  if(!curFile)return;
+  if(["running","preparing","stopping"].includes(lastState)){toast("Wait for the scan to finish");return}
+  const aud=$("#repAudience").value,r=await fetch(`/api/assessment?name=${encodeURIComponent(curFile)}&audience=${aud}`,{headers:{"X-Token":TOKEN}});
+  if(!r.ok){toast("Could not make the report");return}
+  const a=document.createElement("a");a.href=URL.createObjectURL(await r.blob());a.download=curFile.replace(/\.csv$/,"")+(aud==="plextrac"?"_plextrac_findings.csv":`_${aud}_report.html`);a.click();
+};$("#exportXlsx").onclick=()=>exportAs("xlsx");
 
 /* history */
 let hist=[];
@@ -672,6 +966,7 @@ async function loadHistory(){
     s.value=cur&&[...s.options].some(o=>o.value===cur)?cur:(hist[i]?hist[i].name:"__upload")});
   if(!$("#selOld").dataset.set&&hist.length>1){$("#selOld").value=hist[1].name;$("#selNew").value=hist[0].name}
   $("#hist tbody").innerHTML=hist.length?hist.map(h=>`<tr><td class="ip">${esc(h.name)}</td><td>${fmtD(h.mtime)}</td><td>${h.hosts}</td><td style="text-align:right;white-space:nowrap">
+    ${h.resumable?`<button class="btn sm" data-a="resume" data-n="${esc(h.name)}" title="Carry on with the settings this scan was started with">Resume</button>`:""}
     <button class="btn sm" data-a="view" data-n="${esc(h.name)}">View</button>
     <button class="btn sm" data-a="dl" data-n="${esc(h.name)}">Download</button>
     <button class="btn sm" data-a="old" data-n="${esc(h.name)}">Use as old</button>
@@ -685,6 +980,11 @@ $("#hist").onclick=async e=>{
     $("#tFound").textContent=new Set(rows.map(r=>r.ip)).size;$("#tOt").textContent=new Set(rows.filter(r=>+r.ot_count>0).map(r=>r.ip)).size;
     ["#tChecked","#tRate","#tEta"].forEach(i=>$(i).textContent="-");$("#barFill").style.width="0";$("#pill").textContent="Saved";$("#pill").className="pill";
     $("#stLeft").textContent=`Viewing saved scan ${n}`;$("#stRight").textContent=""}
+  if(b.dataset.a==="resume"){
+    if(["running","preparing","stopping"].includes(lastState)){toast("Wait for the running scan to finish");return}
+    if(!confirm(`Resume ${n}? It uses the scope, exclusions and settings it was started with, not the ones on screen.`))return;
+    try{await api("/api/resume",{name:n})}catch(e){toast(e.message);return}
+    rows=[];rowNext=0;logNext=0;clearMisses();rowLimit=ROW_STEP;scanGroups=null;curFile=n;$("#log").textContent="";renderRows();show("scan");startPoll()}
   if(b.dataset.a==="dl")download(n);
   if(b.dataset.a==="old"){$("#selOld").value=n;$("#selOld").dataset.set=1;show("compare")}
   if(b.dataset.a==="del"&&confirm(`Delete ${n}?`)){await api("/api/delete",{name:n});loadHistory()}
@@ -853,13 +1153,14 @@ function renderDiff(d){
     ${T("new",d.new.length,"new")}${T("bad",d.dropped.length,"dropped")}${T("chg",d.changed.length,"changed")}${T("ok",d.unchanged,"unchanged")}</div>
     ${skipped.length?`<div class="diffnote" id="skipNote" style="color:var(--warn);margin-top:12px">Not compared, because only one scan checked them: ${esc(skipped.join(", "))}.</div>`:""}
     <div class="toolbar"><span class="diffnote">Click a tile to switch list.</span><div class="spacer"></div><button class="btn sm" id="exDiff">Export diff CSV</button></div>
+    ${d.names_ignored?'<div class="diffnote" style="margin-top:12px">One scan has no domain names recorded, so results were matched by IP.</div>':""}
     <div class="tw"><table>${body}</table></div>`;
   $$("#diffOut [data-t]").forEach(t=>t.onclick=()=>{window._dt=t.dataset.t;renderDiff(d)});
   $("#exDiff").onclick=()=>{
     // a leading quote stops spreadsheet programs from running page titles as formulas
     const q=v=>{let t=String(v??"");if(/^[=+\-@\t\r]/.test(t))t="'"+t;return`"${t.replace(/"/g,'""')}"`};
-    const out=[["change","ip","port","url","title","server",...groups.map(g=>g.id+"_ports")].join(",")];
-    const line=(kind,r)=>out.push([kind,r.ip,r.port,r.url,r.title,r.server,...groups.map(g=>checkedOf(r).has(g.id)?r[g.id+"_ports"]:"not checked")].map(q).join(","));
+    const out=[["change","ip","port","url","title","server",...groups.map(g=>g.id+"_ports"),"name"].join(",")];
+    const line=(kind,r)=>out.push([kind,r.ip,r.port,r.url,r.title,r.server,...groups.map(g=>checkedOf(r).has(g.id)?r[g.id+"_ports"]:"not checked"),r.name||""].map(q).join(","));
     d.new.forEach(r=>line("NEW",r));d.dropped.forEach(r=>line("DROPPED",r));d.changed.forEach(c=>line("CHANGED",c.new));
     const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([out.join("\n")],{type:"text/csv"}));a.download="scan_diff.csv";a.click();
   };

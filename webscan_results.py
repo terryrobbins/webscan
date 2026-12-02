@@ -21,9 +21,17 @@ def scheme_of(r):
     return str(r.get("url", "")).split(":", 1)[0].lower() if r.get("url") else ""
 
 
+def name_of(r):
+    return str(r.get("name", "") or "").lower()
+
+
+def site_count(rows):
+    return len({(r["ip"], name_of(r)) for r in rows})
+
+
 def row_key(r):
     port = str(r.get("port", ""))
-    return ip_key(r["ip"]), int(port) if port.isdigit() else 0
+    return ip_key(r["ip"]), int(port) if port.isdigit() else 0, name_of(r)
 
 
 def host_count(rows):
@@ -57,6 +65,8 @@ def parse_scan_rows(text):
         if not IP_RE.fullmatch(ip):
             continue
         row = {**{c: r.get(c, "") or "" for c in COLUMNS}, "ip": ip}
+        if "name" not in fields:      # saved before names were recorded: unknown, which is not "no name"
+            del row["name"]
         if "checked" not in fields:   # only claim a check if the file really has that column
             row["checked"] = " ".join(g for g in LEGACY_CHECKED.split() if f"{g}_ports" in fields) or "none"
         if not row["port"]:
@@ -76,19 +86,36 @@ def _changed_fields(a, b, web_fields):
     return fields
 
 
+def _unnamed(sides):
+    """True if one side never recorded names and the other has at most one name per address,
+    so the two can safely be matched by address."""
+    for a, b in (sides, sides[::-1]):
+        if a and b and not any("name" in r for r in a) and any(name_of(r) for r in b):
+            return site_count(b) == host_count(b)
+    return False
+
+
+def _by_address(r):
+    """A row with its name taken out of the URL, for comparing with a scan that has no names."""
+    name = name_of(r)
+    if not name:
+        return r
+    return {**r, "url": str(r.get("url", "")).replace(f"://{name}", f"://{r['ip']}", 1), "name": ""}
+
+
 def _keyed(sides, by_port):
-    """Each side as {key: [rows]}. By port, the scheme is part of the key only where
-    one port answered on both http and https."""
-    if not by_port:
-        key = lambda r: (ip_key(r["ip"]),)
-    else:
+    """Each side as {key: [rows]}. The key is the address and name. By port, the scheme is
+    part of the key only where one port answered on both http and https."""
+    key = site = lambda r: (ip_key(r["ip"]), name_of(r))
+    if by_port:
+        port_key = lambda r: site(r) + (row_key(r)[1],)
         dual = set()
         for s in sides:
             schemes = {}
             for r in s:
-                schemes.setdefault(row_key(r), set()).add(scheme_of(r))
+                schemes.setdefault(port_key(r), set()).add(scheme_of(r))
             dual |= {k for k, v in schemes.items() if len(v) > 1}
-        key = lambda r: row_key(r) + ((scheme_of(r),) if row_key(r) in dual else ("",))
+        key = lambda r: port_key(r) + ((scheme_of(r),) if port_key(r) in dual else ("",))
     out = []
     for s in sides:
         d = {}
@@ -99,10 +126,13 @@ def _keyed(sides, by_port):
 
 
 def diff_scans(old_rows, new_rows):
-    """Match by IP. If either side lists an IP more than once (all-ports scan) and both
-    sides have port numbers, match by IP + port so no row is lost."""
+    """Match by IP and domain name. If either side lists one of those more than once (all-ports
+    scan) and both sides have port numbers, match by port as well so no row is lost."""
     sides = (old_rows, new_rows)
-    by_port = (any(len(s) != host_count(s) for s in sides)
+    unnamed = _unnamed(sides)
+    if unnamed:
+        sides = tuple([_by_address(r) for r in s] for s in sides)
+    by_port = (any(len(s) != site_count(s) for s in sides)
                and all(r.get("port") for s in sides for r in s))
     old, cur = _keyed(sides, by_port)
     changed, new, dropped, unchanged = [], [], [], 0
@@ -118,11 +148,13 @@ def diff_scans(old_rows, new_rows):
             fields = _changed_fields(a, b, WEB_FIELDS if single else ())
             if fields:
                 label = f"{b['ip']}:{b['port']}" if by_port else b["ip"]
+                if name_of(b):
+                    label += f" ({name_of(b)})"
                 changed.append({"ip": label, "fields": fields, "old": a, "new": b})
             else:
                 unchanged += 1
     seen = [{g for r in s for g in checked_groups(r)} for s in sides]
-    return {"by_port": by_port, "old_count": len(old), "new_count": len(cur), "unchanged": unchanged,
+    return {"by_port": by_port, "names_ignored": unnamed, "old_count": len(old), "new_count": len(cur), "unchanged": unchanged,
             "new": new, "dropped": dropped, "changed": changed,
             "groups": [g for g in GROUP_IDS if g in seen[0] | seen[1]],
             "not_compared": [g for g in GROUP_IDS if g in seen[0] ^ seen[1]] if all(sides) else []}

@@ -11,7 +11,7 @@ from webscan_config import CHECK_GROUPS, GROUP_IDS, VERSION
 from webscan_results import checked_groups, scheme_of
 from webscan_shots import find_shot
 
-HEAD = {"ip": "IP", "port": "Port", "url": "URL", "status": "Status", "title": "Title", "server": "Server",
+HEAD = {"ip": "IP", "name": "Name", "category": "Category", "redirect": "Redirects to", "port": "Port", "url": "URL", "status": "Status", "title": "Title", "server": "Server",
         "ot_ports": "OT ports", "ot_count": "OT count", "common_ports": "Common ports",
         "greetings": "Service greetings"}
 HEAD.update({f"{g['id']}_ports": g["label"] for g in CHECK_GROUPS if g["id"] not in ("ot", "common")})
@@ -27,6 +27,18 @@ def report_table(rows, columns):
     greeted = any(r.get("greetings") for r in rows)
     cols = [c for c in columns if c != "checked" and (greeted or c != "greetings")
             and (c not in group_of or group_of[c] in used)]
+    if "name" in cols:                   # shown beside the address, and only if any row has one
+        cols.remove("name")
+        if any(r.get("name") for r in rows):
+            cols.insert(cols.index("ip") + 1, "name")
+    if "category" in cols:
+        cols.remove("category")
+        if any(r.get("category") for r in rows):
+            cols.insert(cols.index("title") + 1 if "title" in cols else len(cols), "category")
+    if "redirect" in cols:               # next to the status, and only if any row was redirected
+        cols.remove("redirect")
+        if any(r.get("redirect") for r in rows):
+            cols.insert(cols.index("url") + 1 if "url" in cols else len(cols), "redirect")
     out = [{**r, **{c: "not checked" for c in cols
                     if c in group_of and group_of[c] not in checked_groups(r)}} for r in rows]
     return cols, out
@@ -54,7 +66,7 @@ def build_html_report(name, rows, columns, shot_dir):
     columns, rows = report_table(rows, columns)
     trs = []
     for r in rows:
-        f = find_shot(shot_dir, r.get("ip", ""), r.get("port", ""), scheme_of(r))
+        f = find_shot(shot_dir, r.get("ip", ""), r.get("port", ""), scheme_of(r), r.get("name", ""))
         has = bool(f)
         img = ""
         if has:

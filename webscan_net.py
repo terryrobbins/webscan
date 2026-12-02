@@ -7,10 +7,11 @@ import re
 import socket
 import ssl
 import tempfile
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
-from webscan_config import GREETING_WAIT, WEB
-from webscan_targets import HOSTNAMES
+from webscan_categories import categorize
+from webscan_config import GREETING_WAIT, VERSION, WEB
 
 TITLE_RE = re.compile(rb"<title[^>]*>([^<]*)", re.I)
 
@@ -60,9 +61,22 @@ def _connect_reason(e):
     return f"could not connect: {e.strerror or e}"
 
 
-def probe_web(ip, port, scheme, conn_to, http_to, codes=(200,)):
+def redirect_target(status, location, base):
+    """Where a 3xx reply points, as a full address, made safe to store and display. "" if the
+    reply is not a redirect. It is only reported: WebScan never follows it."""
+    if not 300 <= status <= 399 or not location:
+        return ""
+    location = "".join(c for c in location if c.isprintable()).strip()
+    try:
+        location = urllib.parse.urljoin(base, location)
+    except ValueError:              # not a usable address: show it as it was sent
+        pass
+    return location[:500]
+
+
+def probe_web(ip, port, scheme, conn_to, http_to, codes=(200,), name=""):
     """One connection per web port. Returns (is_open, result, reason). result is
-    (status, title, server) when the port answers with a selected code; otherwise it is
+    (status, title, server, category, redirect) when the port answers with a selected code; otherwise it is
     None and reason says why."""
     try:
         sock = socket.create_connection((ip, port), timeout=conn_to)
@@ -73,7 +87,7 @@ def probe_web(ip, port, scheme, conn_to, http_to, codes=(200,)):
     try:
         sock.settimeout(http_to)
         # Domain targets: use the name so Host header + TLS SNI are sent (shared hosts/CDNs need it)
-        name = HOSTNAMES.get(ip, ip)
+        name = name or ip
         if scheme == "https":
             handshaking = True
             sock = CTX.wrap_socket(sock, server_hostname=name)
@@ -82,7 +96,7 @@ def probe_web(ip, port, scheme, conn_to, http_to, codes=(200,)):
         else:
             conn = http.client.HTTPConnection(name, port)
         conn.sock = sock
-        conn.request("GET", "/", headers={"User-Agent": "WebScan/1.0", "Accept": "*/*", "Connection": "close"})
+        conn.request("GET", "/", headers={"User-Agent": f"WebScan/{VERSION}", "Accept": "*/*", "Connection": "close"})
         resp = conn.getresponse()
         if codes and resp.status not in codes:
             return True, None, f"answered with status {resp.status}, which is not selected"
@@ -96,7 +110,11 @@ def probe_web(ip, port, scheme, conn_to, http_to, codes=(200,)):
         if m:
             title = html.unescape(m.group(1).decode("utf-8", "replace"))
             title = re.sub(r"\s+", " ", title).strip()
-        return True, (resp.status, title, server.strip()), ""
+        realm = resp.getheader("WWW-Authenticate", "") or ""
+        category = categorize(title, server, realm, body, resp.status)
+        base = f"{scheme}://{name}" + ("" if port == {"http": 80, "https": 443}.get(scheme) else f":{port}") + "/"
+        redirect = redirect_target(resp.status, resp.getheader("Location", ""), base)
+        return True, (resp.status, title, server.strip(), category, redirect), ""
     except (socket.timeout, TimeoutError):
         what = "TLS handshake" if handshaking else "reply"
         return True, None, f"port open, but no {what} within the HTTP timeout"
@@ -130,63 +148,89 @@ def check_ports(ip, ports, timeout, per_host=1, listen=()):
             {p: r[1] for p, r in zip(ports, results) if r[1]})
 
 
+BY_IP = (("", True, ()),)     # the plain case: one address, no name, the usual web ports
+
+
 def scan_host(ip, conn_to, http_to, stop, codes=(200,), web=WEB, groups=None, all_ports=False, per_host=1,
-              greetings=False, on_miss=None):
-    """Return a list of rows: at most one, or one per responding web port if all_ports.
+              greetings=False, on_miss=None, sites=BY_IP):
+    """Return the rows for one address.
+
+    sites is as iter_hosts gives it. For each name, the usual web ports give at most one row
+    (or one per responding port if all_ports), and each port named on a scope line gives its
+    own row if it answers. The extra port checks run once for the address, however many
+    names it has, and their results are copied to each of its rows.
 
     groups maps a check-group id to its port list; no other extra ports are contacted.
-    on_miss(ip, port, scheme, reason, is_open) is told about web ports that gave no result.
+    on_miss(ip, port, scheme, reason, is_open, name) is told about web ports that gave no result.
     greetings listens on open group ports, except any port in the OT group.
     If stop is set, no further web ports are probed, but a host that already has a result
     still gets all of its port checks, so a saved row is never half checked."""
     groups = groups or {}
-    hits, found, fallback, known = [], None, None, {}
-    for port, scheme in web:
-        if stop.is_set():
-            if not all_ports and not found:
-                return []
-            break                                # keep what was already found
-        is_open, res, reason = probe_web(ip, port, scheme, conn_to, http_to, codes)
+    hits, known = [], {}
+
+    def probe(name, port, scheme):
+        is_open, res, reason = probe_web(ip, port, scheme, conn_to, http_to, codes, name)
         known[port] = known.get(port, False) or is_open
         if res is None:
             if on_miss:
-                on_miss(ip, port, scheme, reason, is_open)
+                on_miss(ip, port, scheme, reason, is_open, name)
+            return None
+        return (name, port, scheme) + res       # name, port, scheme, status, title, server, category, redirect
+
+    for name, sweep, extra in sites:
+        for port, scheme in extra:
+            if stop.is_set():
+                break
+            hit = probe(name, port, scheme)
+            if hit:
+                hits.append(hit)
+        if not sweep:
             continue
-        cand = (port, scheme) + res              # port, scheme, status, title, server
-        if all_ports:
-            hits.append(cand)
-            continue
-        if res[0] == 200:
-            found = cand
-            break
-        if fallback is None:                     # first non-200 responder, used only if no port gives 200
-            fallback = cand
-    if not all_ports:
-        hits = [found or fallback] if (found or fallback) else []
+        found = fallback = None
+        for port, scheme in web:
+            if stop.is_set():
+                if not all_ports and not found:
+                    fallback = None             # the sweep was not finished, so it has no best answer
+                break                           # keep what was already found
+            if (port, scheme) in extra:
+                continue                        # already asked
+            hit = probe(name, port, scheme)
+            if not hit:
+                continue
+            if all_ports:
+                hits.append(hit)
+            elif hit[3] == 200:
+                found = hit
+                break
+            elif fallback is None:              # first non-200 responder, used only if no port gives 200
+                fallback = hit
+        if found or fallback:
+            hits.append(found or fallback)
     if not hits:
         return []
-    # Each port is contacted at most once, even if it is in several groups or was a web port.
+    # Each port is checked at most once, even if it is in several groups or was a web port.
     todo = list(dict.fromkeys(p for ports in groups.values() for p in ports if p not in known))
     listen = set(todo) - set(groups.get("ot", ())) if greetings else set()
     checked_now, greeted = check_ports(ip, todo, conn_to, per_host, listen)
     known.update(checked_now)
     opened = {g: [p for p in ports if known.get(p)] for g, ports in groups.items()}
-    extra = {f"{g}_ports": " ".join(map(str, v)) for g, v in opened.items()}
-    extra["greetings"] = " | ".join(f"{p}: {greeted[p]}" for p in sorted(greeted))
+    extras = {f"{g}_ports": " ".join(map(str, v)) for g, v in opened.items()}
+    extras["greetings"] = " | ".join(f"{p}: {greeted[p]}" for p in sorted(greeted))
     checked = " ".join(groups) or "none"
-    return [{"ip": ip, "port": port, "url": f"{scheme}://{ip}:{port}", "status": status,
-             "title": title, "server": server, "ot_ports": "", "common_ports": "", **extra,
-             "ot_count": len(opened["ot"]) if "ot" in opened else "", "checked": checked}
-            for port, scheme, status, title, server in hits]
+    return [{"ip": ip, "port": port, "url": f"{scheme}://{name or ip}:{port}", "status": status,
+             "title": title, "server": server, "ot_ports": "", "common_ports": "", **extras,
+             "ot_count": len(opened["ot"]) if "ot" in opened else "", "checked": checked, "name": name,
+             "category": category, "redirect": redirect}
+            for name, port, scheme, status, title, server, category, redirect in hits]
 
 
 # banner (on-demand, like curl -skI)
 
-def tls_info(ip, port, timeout):
+def tls_info(ip, port, timeout, name=""):
     info = {}
     try:
         with socket.create_connection((ip, port), timeout=timeout) as s:
-            with CTX.wrap_socket(s) as ss:
+            with CTX.wrap_socket(s, server_hostname=name or None) as ss:
                 der = ss.getpeercert(binary_form=True)
                 info["version"] = ss.version()
                 c = ss.cipher()
@@ -211,16 +255,27 @@ def tls_info(ip, port, timeout):
     return info
 
 
-def fetch_banner(ip, port, scheme, timeout=6):
-    out = {"url": f"{scheme}://{ip}:{port}/", "status": None, "reason": "", "version": "",
+def fetch_banner(ip, port, scheme, timeout=6, name=""):
+    host = name or ip
+    out = {"url": f"{scheme}://{host}:{port}/", "status": None, "reason": "", "version": "",
            "headers": [], "body": "", "tls": None, "error": None}
     try:
         if scheme == "https":
-            out["tls"] = tls_info(ip, port, timeout)
-            conn = http.client.HTTPSConnection(HOSTNAMES.get(ip, ip), port, timeout=timeout, context=CTX)
+            out["tls"] = tls_info(ip, port, timeout, name)
+        # Connect to the scanned address ourselves. Looking the name up again could reach a
+        # different machine, including an excluded one.
+        sock = socket.create_connection((ip, port), timeout=timeout)
+        if scheme == "https":
+            try:
+                sock = CTX.wrap_socket(sock, server_hostname=host)
+            except Exception:
+                sock.close()
+                raise
+            conn = http.client.HTTPSConnection(host, port, context=CTX)
         else:
-            conn = http.client.HTTPConnection(HOSTNAMES.get(ip, ip), port, timeout=timeout)
-        conn.request("GET", "/", headers={"User-Agent": "WebScan/1.0", "Accept": "*/*", "Connection": "close"})
+            conn = http.client.HTTPConnection(host, port)
+        conn.sock = sock
+        conn.request("GET", "/", headers={"User-Agent": f"WebScan/{VERSION}", "Accept": "*/*", "Connection": "close"})
         r = conn.getresponse()
         out["status"], out["reason"] = r.status, r.reason
         out["version"] = {10: "HTTP/1.0", 11: "HTTP/1.1"}.get(r.version, "HTTP")

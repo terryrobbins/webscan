@@ -6,7 +6,10 @@ the scanner, CSV, exports, comparison and Settings page all read this list.
 from pathlib import Path
 
 APP_NAME = "WebScan"
-VERSION = "1.0"
+VERSION = "1.1"
+# Status codes that can be pictured. A redirect has no page of its own, so its destination is
+# pictured, and only when that is in the scope (see redirect_destination).
+SHOT_CODES = (200, 301, 302, 303, 307, 308, 401, 403, 404, 500, 503)
 DATA_DIR = Path.home() / "WebScan"
 SCANS_DIR = DATA_DIR / "scans"
 
@@ -43,7 +46,7 @@ GROUP_IDS = [g["id"] for g in CHECK_GROUPS]
 # The first nine columns keep their original order so older tools can still read the CSV.
 # "checked" lists the groups that were really checked, so blank never has to mean "not checked".
 COLUMNS = (["ip", "port", "url", "status", "title", "server", "ot_ports", "ot_count", "common_ports"]
-           + [f"{g}_ports" for g in GROUP_IDS if g not in ("ot", "common")] + ["greetings", "checked"])
+           + [f"{g}_ports" for g in GROUP_IDS if g not in ("ot", "common")] + ["greetings", "checked", "name", "category", "redirect"])
 LEGACY_CHECKED = "common ot"   # older CSVs have no "checked" column and always checked these two
 
 MAX_PER_HOST = 10

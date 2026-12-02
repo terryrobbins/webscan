@@ -19,7 +19,9 @@ webscan_config.SCANS_DIR = webscan_config.DATA_DIR / "scans"
 import decoys                # noqa: E402
 import webscan_app as app    # noqa: E402
 import webscan_auth          # noqa: E402
+import webscan_import        # noqa: E402
 import webscan_job           # noqa: E402
+import webscan_subdomains    # noqa: E402
 
 DEMO_PORT = 18765            # not the real app's port, so the browser keeps separate settings
 OFFSETS = range(0, 1000, 100)
@@ -33,7 +35,9 @@ def start_decoys():
         opened, threads = [], []
         try:
             for port, banner in decoys.WEB.items():
-                server = decoys.Server(("127.0.0.1", port + offset), decoys.handler(banner))
+                server = decoys.Server(("127.0.0.1", port + offset),
+                                       decoys.handler(banner, decoys.PAGES.get(port, decoys.PLAIN_PAGE),
+                                                      decoys.STATUS.get(port, 200)))
                 opened.append(server.server_close)
                 threads.append(threading.Thread(target=server.serve_forever, daemon=True))
             for port, line in decoys.GREET.items():
@@ -77,6 +81,28 @@ def local_screenshot(url, *args, **kwargs):
     return url.split("//", 1)[-1].startswith("127.") and _screenshot(url, *args, **kwargs)
 
 
+_parse, _summary = webscan_import.parse, webscan_import.summary
+
+
+def local_parse(data):
+    """Import as usual, but keep only lines for this computer."""
+    result = _parse(data)
+    lines = [line for line in result["lines"] if is_local(line.split("//")[-1])]
+    web = [line for line in lines if "//" in line]
+    return dict(result, lines=lines, web_ports=len(web), bare_hosts=len(lines) - len(web),
+                web_hosts=len({line.split("//")[1].rsplit(":", 1)[0] for line in web}),
+                not_local=len(result["lines"]) - len(lines))
+
+
+def local_summary(result):
+    left = result.get("not_local", 0)
+    return _summary(result) + (f" The demo left out {left} line(s) for other computers." if left else "")
+
+
+def local_expand_scope(scope_text, cert_logs=True):
+    return {"scope": scope_text, "count": 0, "notes": ["The demo does not search for subdomains."]}
+
+
 # the page: fill everything in, and start the scan when opened from a fresh link
 
 BEFORE = """<script>
@@ -85,8 +111,8 @@ const demoFresh=location.hash.startsWith("#launch=");
 if(demoFresh){
   const off={on:false,ports:""};
   const save=(k,v)=>localStorage.setItem("webscan_"+k,v);
-  save("scope","127.0.0.1"); save("excl",""); save("pweb",DEMO.web); save("allports","1"); save("codes","[200]");
-  save("settings",JSON.stringify({shots:false,greetings:true,per_host:1,
+  save("scope","127.0.0.1"); save("excl",""); save("pweb",DEMO.web); save("allports","1"); save("codes","[200,403]");
+  save("settings",JSON.stringify({shots:true,shot_codes:[200,403],greetings:true,per_host:1,
     groups:{common:off,ot:off,remote:off,database:off,custom:{on:true,ports:DEMO.greet}}}));
 }
 </script>
@@ -141,7 +167,9 @@ def main():
     webscan_job.scan_host = local_scan_host
     app.fetch_banner = local_fetch_banner
     app.take_screenshot = local_screenshot
+    webscan_import.parse, webscan_import.summary = local_parse, local_summary
     webscan_job.shots_mod.take_screenshot = local_screenshot
+    webscan_subdomains.expand_scope = local_expand_scope
     app.APP_NAME = "WebScan Demo"
     app.UI_HTML = prepare_page(app.UI_HTML, web, greet)
     app.bind = bind_demo

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from webscan_config import DATA_DIR, GROUP_IDS
 from webscan_products import ACCESS, ACCESS_ORDER, OT_RULE, PRODUCTS, RULES, VENDOR_BUILD, WEB_RULE
-from webscan_results import checked_groups, ip_key
+from webscan_results import checked_groups, ip_key, name_of
 
 DB_NAME = "vulndb.sqlite"
 SCHEMA_VERSION = "2"
@@ -199,11 +199,52 @@ def access_of(vector):
     return "unmapped", "Needs physical access."
 
 
+# short titles. NVD gives CVEs no title, so one is made from its weakness type (CWE) or,
+# where that is missing or too broad to say anything, from the start of NVD's description
+
+CWE_TITLES = {
+    "22": "Path traversal", "59": "Symbolic link following", "77": "Command injection", "78": "OS command injection",
+    "79": "Cross-site scripting", "89": "SQL injection", "94": "Code injection", "116": "Output encoding flaw",
+    "119": "Memory buffer error", "120": "Buffer overflow", "121": "Stack buffer overflow",
+    "122": "Heap buffer overflow", "125": "Out-of-bounds read", "134": "Format string flaw",
+    "190": "Integer overflow", "191": "Integer underflow", "193": "Off-by-one error", "200": "Information exposure",
+    "203": "Information leak from differing responses", "269": "Privilege management flaw",
+    "287": "Authentication flaw", "295": "Certificate check flaw", "306": "Missing authentication",
+    "327": "Weak or broken encryption", "352": "Cross-site request forgery", "362": "Race condition",
+    "400": "Resource exhaustion", "401": "Memory leak", "404": "Resource not released properly",
+    "415": "Double free memory error", "416": "Use-after-free memory error", "434": "Unrestricted file upload",
+    "444": "HTTP request smuggling", "476": "Null pointer crash", "502": "Unsafe deserialization",
+    "601": "Open redirect", "611": "XML external entity (XXE)", "617": "Reachable assertion",
+    "770": "No limit on resource use", "787": "Out-of-bounds write", "835": "Infinite loop",
+    "862": "Missing authorization check", "863": "Incorrect authorization check",
+    "918": "Server-side request forgery"}
+TITLE_MAX = 90
+
+
+def short_title(cwe, summary):
+    for code in re.findall(r"CWE-(\d+)", str(cwe)):
+        if code in CWE_TITLES:
+            return CWE_TITLES[code]
+    text = " ".join(str(summary).split())
+    # the first sentence: a full stop followed by a capital, so version numbers stay whole
+    text = re.split(r"(?<=[^A-Z])\.\s+(?=[A-Z])", text, maxsplit=1)[0].rstrip(".")
+    text = re.sub(r"^(?:An? (?:flaw|issue|vulnerability) (?:was|has been) (?:found|discovered|identified) in )",
+                  "Flaw in ", text, flags=re.I)
+    if len(text) > TITLE_MAX:
+        text = text[:TITLE_MAX].rsplit(" ", 1)[0].rstrip(" ,;:(") + "..."
+    return text or "No description"
+
+
 # findings
 
 def _places(found):
-    ordered = sorted(found, key=lambda p: (ip_key(p[0]), int(p[1]) if p[1].isdigit() else 0))
-    return [f"{ip}:{port}" for ip, port in ordered]
+    """found holds (ip, port, name). The name is "" for anything that belongs to the address."""
+    ordered = sorted(found, key=lambda p: (ip_key(p[0]), int(p[1]) if p[1].isdigit() else 0, p[2]))
+    return [f"{ip}:{port}" + (f" ({name})" if name else "") for ip, port, name in ordered]
+
+
+def _version_key(pid, version, vendor, kind):
+    return f"{pid}|{version}|{int(vendor)}|{kind}"
 
 
 def _versions(db, rows):
@@ -211,14 +252,16 @@ def _versions(db, rows):
     for row in rows:
         for port, kind, source, text in evidence_of(row):
             found = identify(text)
+            # a Server header belongs to the named site; a greeting belongs to the address
+            place = (row["ip"], port, name_of(row) if kind == "web" else "")
             if not found:
-                unknown.setdefault(text, set()).add((row["ip"], port))
+                unknown.setdefault(text, set()).add(place)
             for pid, version in found:
                 vendor = bool(_VENDOR.search(text))
                 g = groups.setdefault((pid, version, vendor, kind), {"at": set(), "evidence": set(), "marks": set()})
                 if vendor:
                     g["marks"].add(_VENDOR.search(text).group(0))
-                g["at"].add((row["ip"], port))
+                g["at"].add(place)
                 if len(g["evidence"]) < 5:
                     g["evidence"].add(f"{source}: {text}")
     out, cache = [], {}
@@ -235,7 +278,7 @@ def _versions(db, rows):
             seen = ", ".join(f'"{m}"' for m in sorted(g["marks"]))
             caveats.append(f"Vendor build (the banner contains {seen}). Fixes may be included without a new "
                            "version number, so check the vendor's advisories.")
-        out.append({"key": f"{pid}|{version}|{int(vendor)}|{kind}", "product": name, "version": version,
+        out.append({"key": _version_key(pid, version, vendor, kind), "product": name, "version": version,
                     "confidence": "low" if vendor or note else "medium", "compared": precise, "caveats": caveats,
                     "evidence": sorted(g["evidence"]), "places": _places(g["at"]), "cve_count": len(cves),
                     "kev_count": sum(c["kev"] for c in cves), "cves": cves})
@@ -249,14 +292,14 @@ def _exposures(db, rows):
     for row in rows:
         ip = row["ip"]
         if row.get("url"):
-            hits.setdefault("web", set()).add((ip, str(row.get("port", ""))))
+            hits.setdefault("web", set()).add((ip, str(row.get("port", "")), name_of(row)))
         for g in checked_groups(row) & set(GROUP_IDS):
             for port in str(row.get(f"{g}_ports", "")).split():
                 if g == "ot":
-                    hits.setdefault("ot", set()).add((ip, port))
+                    hits.setdefault("ot", set()).add((ip, port, ""))
                 for rule in RULES:
                     if port.isdigit() and int(port) in rule["ports"]:
-                        hits.setdefault(rule["id"], set()).add((ip, port))
+                        hits.setdefault(rule["id"], set()).add((ip, port, ""))
     return [(rule, _places(hits[rule["id"]])) for rule in [OT_RULE, *RULES, WEB_RULE] if rule["id"] in hits]
 
 
@@ -323,7 +366,7 @@ def _items(codes, versions, exposures):
                                            "was seen. Check whether that client is used on the machine.")
             items.append(_item(
                 codes, f"cve|{ver['key']}|{cve['id']}", "cve", access, ACCESS[access]["techniques"],
-                name=cve["id"], software=f"{ver['product']} {ver['version']}", about=cve["summary"], why=why,
+                name=cve["id"], title=short_title(cve["cwe"], cve["summary"]), software=f"{ver['product']} {ver['version']}", about=cve["summary"], why=why,
                 group=len(locations) - 1, count=len(ver["places"]), confidence=ver["confidence"],
                 evidence=ver["evidence"], cvss=cve["cvss"], severity=cve["severity"], vector=cve["vector"],
                 epss=cve["epss"], kev=cve["kev"], conditional=cve["conditional"], borderline=cve["borderline"]))
@@ -367,3 +410,60 @@ def analyze(rows, paths=None):
                 "products": sorted(spec[0] for spec in PRODUCTS.values())}
     finally:
         db.close()
+
+
+# the same findings, arranged by scan result
+
+def _seen_in(row):
+    """[(version key, port, is a greeting, banner has a version we know)] for one result."""
+    out = []
+    for port, kind, _, text in evidence_of(row):
+        found = identify(text)
+        if not found:
+            out.append((None, port, kind == "service", text))
+        for pid, version in found:
+            out.append((_version_key(pid, version, bool(_VENDOR.search(text)), kind), port, kind == "service", text))
+    return out
+
+
+def by_result(rows, paths=None):
+    """Which software, and so which CVEs, goes with each scan result.
+
+    "here" is what the result's own port announced: its Server header, or a greeting on that
+    port. "elsewhere" is what other ports on the same address announced in greetings. Those
+    belong to the address, not to this web page, so they are never mixed together."""
+    result = analyze(rows, paths)
+    if not result["available"]:
+        return {"available": False, "software": {}, "results": []}
+    software = {v["key"]: {"name": f"{v['product']} {v['version']}", "confidence": v["confidence"],
+                           "compared": v["compared"], "cves": []} for v in result["versions"]}
+    for item in result["items"]:
+        if item["type"] != "cve":
+            continue
+        _, key = item["id"].split("|", 1)
+        software[key.rsplit("|", 1)[0]]["cves"].append(
+            {"id": item["name"], "title": item["title"], "cvss": item["cvss"], "severity": str(item["severity"] or "").lower(),
+             "epss": item["epss"], "kev": item["kev"],
+             "doubtful": item["conditional"] or item["borderline"], "access": result["access"][item["access"]],
+             "about": item["about"]})
+    for entry in software.values():       # known exploited first, then the highest scores
+        entry["cves"].sort(key=lambda c: (not c["kev"], -(c["cvss"] or 0), -(c["epss"] or 0), c["id"]))
+    greeted = {}                          # address -> {(version key or None, port)}
+    for row in rows:
+        for key, port, greeting, text in _seen_in(row):
+            if greeting:
+                greeted.setdefault(row["ip"], set()).add((key, port))
+    out = []
+    for row in rows:
+        own = str(row.get("port", ""))
+        seen = _seen_in(row)
+        here = list(dict.fromkeys((key, port) for key, port, greeting, _ in seen if key and port == own))
+        elsewhere = sorted(((key, port) for key, port in greeted.get(row["ip"], ()) if key and port != own),
+                           key=lambda p: (int(p[1]), p[0]))
+        out.append({"ip": row["ip"], "port": own, "name": name_of(row), "url": str(row.get("url", "")),
+                    "here": [{"key": k, "port": p} for k, p in here],
+                    "elsewhere": [{"key": k, "port": p} for k, p in elsewhere],
+                    # so an empty list can say why, and never reads as "safe"
+                    "unread": sorted({text for key, port, _, text in seen if not key and port == own})[:3]})
+    return {"available": True, "software": software, "results": out}
+

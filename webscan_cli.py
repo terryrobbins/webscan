@@ -14,13 +14,17 @@ import time
 from pathlib import Path
 
 import webscan_export
+import webscan_import
+import webscan_subdomains
 import webscan_vulns
-from webscan_config import CHECK_GROUPS, GROUP_IDS, MAX_PER_HOST, SCANS_DIR, VERSION
+from webscan_config import CHECK_GROUPS, GROUP_IDS, MAX_PER_HOST, SCANS_DIR, SHOT_CODES, VERSION
 from webscan_job import ScanJob, parse_groups
 from webscan_results import host_count
 from webscan_targets import estimate, parse_web_ports
 
 MAX_UNCONFIRMED = 65536
+SCAN_SETTINGS = ("targets", "scope_file", "import_files", "exclude_file", "web_ports", "codes", "all_ports", "checks", "ports",
+                 "no_cert_logs", "threads", "connect_timeout", "http_timeout", "per_host", "greetings", "screenshots", "screenshot_codes", "name")
 
 
 def printable(text):
@@ -72,9 +76,13 @@ def build_parser():
     default_on = ",".join(g["id"] for g in CHECK_GROUPS if g["on"])
     p = argparse.ArgumentParser(prog="webscan_cli.py", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("targets", nargs="*", help="IP, CIDR or domain")
+    p.add_argument("targets", nargs="*", help="IP, CIDR, domain, *.domain, host:port or http(s) URL")
     p.add_argument("-s", "--scope-file", help="file with one target per line")
+    p.add_argument("--import", action="append", default=[], metavar="FILE", dest="import_files",
+                   help="add targets from an Nmap XML (-oX) or .nessus file; can be repeated")
     p.add_argument("-e", "--exclude-file", help="file of exclusions")
+    p.add_argument("--no-cert-logs", action="store_true",
+                   help="for *.domain, try common names only and do not send the domain to crt.sh")
     p.add_argument("--web-ports", default="", help='e.g. "80,443,8000/https" (default 80,443,8080,8443)')
     p.add_argument("--codes", default="200", help="HTTP status codes to record; 200 is always on")
     p.add_argument("--all-ports", action="store_true", help="one result per responding web port")
@@ -88,12 +96,17 @@ def build_parser():
     p.add_argument("--per-host", type=int, default=1, help=f"port checks at once per host, 1-{MAX_PER_HOST}")
     p.add_argument("--greetings", action="store_true", help="listen for service greetings (never on OT ports)")
     p.add_argument("--screenshots", action="store_true", help="needs Chrome, Edge or Chromium")
+    p.add_argument("--screenshot-codes", default="200", metavar="LIST",
+                   help=f"status codes to picture, from {', '.join(map(str, SHOT_CODES))} (default 200); "
+                        "they are also recorded")
     p.add_argument("--show-misses", action="store_true", help="list web ports that gave no result, and why")
     p.add_argument("--findings", action="store_true",
                    help="after the scan, list possible CVEs and ATT&CK codes from the local database")
     p.add_argument("--findings-out", metavar="FILE", help="save all findings as a table (.csv, .xlsx or .html)")
     p.add_argument("--name", default="", help="added to the saved file name")
     p.add_argument("-o", "--output", help="also copy the CSV to this path")
+    p.add_argument("--resume", metavar="SCAN",
+                   help="carry on a stopped scan, by its file name in the scans folder, with its saved settings")
     p.add_argument("--yes", action="store_true", help=f"confirm scans over {MAX_UNCONFIRMED} targets")
     p.add_argument("--version", action="version", version=f"WebScan {VERSION}")
     return p
@@ -109,7 +122,26 @@ def make_job(args, parser):
 
     if args.findings_out and Path(args.findings_out).suffix.lower() not in (".csv", ".xlsx", ".html"):
         parser.error("--findings-out must end in .csv, .xlsx or .html")
-    scope = "\n".join(args.targets + ([read(args.scope_file)] if args.scope_file else []))
+    if args.resume:
+        # a changed setting would be silently ignored, which for exclusions could do harm
+        changed = [name for name in SCAN_SETTINGS if getattr(args, name) != parser.get_default(name)]
+        if changed:
+            parser.error("--resume uses the saved settings; remove: "
+                         + ", ".join(n.replace("_", "-") for n in changed))
+        try:
+            return ScanJob.resume(args.resume)
+        except (ValueError, OSError) as e:
+            parser.error(str(e))
+    imported = []
+    for path in args.import_files:
+        try:
+            with open(path, "rb") as f:
+                result = webscan_import.parse(f.read(webscan_import.MAX_BYTES + 1))
+        except (OSError, ValueError) as e:
+            parser.error(f"cannot import {path}: {e}")
+        print(printable(f"Imported {Path(path).name}. {webscan_import.summary(result)}"))
+        imported.append(webscan_import.scope_block(result, Path(path).name))
+    scope = "\n".join(args.targets + ([read(args.scope_file)] if args.scope_file else []) + imported)
     exclude = read(args.exclude_file) if args.exclude_file else ""
     wanted = [] if args.checks.strip().lower() == "none" else [c.strip().lower() for c in args.checks.split(",") if c.strip()]
     lists = {}
@@ -134,12 +166,31 @@ def make_job(args, parser):
         parser.error("--codes must be numbers separated by commas")
     if any(not 100 <= c <= 599 for c in codes):
         parser.error("--codes must be between 100 and 599")
+    try:
+        shot_codes = sorted({int(c) for c in args.screenshot_codes.split(",") if c.strip()})
+    except ValueError:
+        parser.error("--screenshot-codes must be numbers separated by commas")
+    if not shot_codes or any(c not in SHOT_CODES for c in shot_codes):
+        parser.error("--screenshot-codes must be from " + ", ".join(map(str, SHOT_CODES)))
+    if args.screenshot_codes != parser.get_default("screenshot_codes"):
+        if not args.screenshots:
+            parser.error("--screenshot-codes needs --screenshots")
+        codes = sorted(set(codes) | set(shot_codes))     # a code that is not recorded cannot be pictured
     limits = (("--threads", args.threads, 500), ("--connect-timeout", args.connect_timeout, 30),
               ("--http-timeout", args.http_timeout, 60), ("--per-host", args.per_host, MAX_PER_HOST))
     for name, value, high in limits:
         if not 1 <= value <= high:
             parser.error(f"{name} must be 1-{high}")
     info = estimate(scope, exclude)
+    if info["wildcards"] and not (info["invalid"] or info["bad_exclusions"]):
+        print("Searching for subdomains of " + ", ".join(info["wildcards"]) + "...", flush=True)
+        expanded = webscan_subdomains.expand_scope(scope, not args.no_cert_logs)
+        scope = expanded["scope"]
+        for line in [line for line in scope.splitlines() if line.strip()] + expanded["notes"]:
+            print(printable(line))
+        info = estimate(scope, exclude)
+        if info["wildcards"]:
+            parser.error(f"only {webscan_subdomains.MAX_WILDCARDS} *. domains can be searched in one scan")
     if info["invalid"] or info["bad_exclusions"]:     # a mistyped exclusion must never be skipped
         parser.error("invalid scope or exclusion line(s): " + ", ".join(info["invalid"] + info["bad_exclusions"]))
     if not info["targets"]:
@@ -147,7 +198,8 @@ def make_job(args, parser):
     if info["targets"] > MAX_UNCONFIRMED and not args.yes:
         parser.error(f"{info['targets']:,} targets; add --yes if you really mean it")
     return ScanJob(scope, exclude, args.threads, args.connect_timeout, args.http_timeout, args.name,
-                   codes, web, groups, args.screenshots, args.all_ports, args.per_host, args.greetings)
+                   codes, web, groups, args.screenshots, args.all_ports, args.per_host, args.greetings,
+                   shot_codes)
 
 
 def main(argv=None):
@@ -181,11 +233,14 @@ def main(argv=None):
     if args.show_misses and job.misses:
         print("\nWeb ports without a result:")
         for m in job.misses:
-            print(printable(f"  {m['ip']}:{m['port']} ({m['scheme']})  {m['reason']}"))
+            who = f"  {m['name']}" if m.get("name") else ""
+            print(printable(f"  {m['ip']}:{m['port']} ({m['scheme']}){who}  {m['reason']}"))
         if job.miss_total > len(job.misses):
             print(f"  ... {job.miss_total - len(job.misses)} more not listed")
     saved = SCANS_DIR / job.filename
     print(f"\n{host_count(job.rows)} web host(s), {len(job.rows)} web endpoint(s). Saved: {saved}")
+    if job.state == "stopped":
+        print(f"To carry on: python webscan_cli.py --resume {job.filename}")
     if args.findings or args.findings_out:
         result = webscan_vulns.analyze(job.rows)
         if args.findings:

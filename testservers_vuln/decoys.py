@@ -4,7 +4,7 @@ NOTHING HERE IS VULNERABLE. Each service only announces an old (or patched) prod
 and version. Web decoys serve one fixed page. Greeting decoys send one line, ignore what
 they receive, and close. No files, commands or logins.   Stop with Ctrl+C.
 
-    python decoys.py                ports 18101-18112 and 18121-18126
+    python decoys.py                ports 18101-18118 and 18121-18126
     python decoys.py --offset 100   the same decoys, every port moved up by 100
 """
 import socket
@@ -27,6 +27,22 @@ WEB = {   # port: Server header
     18111: "MysteryServer/9.9",          # a product WebScan does not know
     18112: "Apache-Coyote/1.1",          # stands for a Java app whose flaw never shows in a banner
 }
+# Fake device pages, to show page categories. They send no version. Each says it is not real,
+# and the sign-in boxes are switched off, so nothing can be typed or sent.
+_SIGN_IN = ('<p><input disabled placeholder="Username"></p><p><input type="password" disabled '
+            'placeholder="Password"></p><p><button disabled>Log in</button></p>')
+PAGES = {  # port: (page title, page content)
+    18113: ("DECOY router - RouterOS Log In (not real)", "<h1>Router sign-in</h1>" + _SIGN_IN),
+    18114: ("DECOY printer - LaserJet status (not real)",
+            "<h1>Printer status</h1><p>Ready. Toner 62% (made up).</p>"),
+    18115: ("DECOY network camera (not real)", "<h1>Camera</h1><p>No video. There is no camera.</p>"),
+    18116: ("DECOY Synology storage (not real)", "<h1>Storage</h1><p>2 made-up drives, healthy.</p>"),
+    18117: ("DECOY iDRAC9 - Log In (not real)", "<h1>Server management sign-in</h1>" + _SIGN_IN),
+    18118: ("DECOY 403 Forbidden (not real)", "<h1>403 Forbidden</h1><p>Nothing is being protected.</p>"),
+}
+STATUS = {18118: 403}    # every other web decoy answers 200
+WEB.update({port: "" for port in PAGES})
+PLAIN_PAGE = ("DECOY (not vulnerable)", "<p>WebScan test decoy.</p>")
 GREET = {  # port: first line
     18121: "220 (vsFTPd 2.3.4)",
     18122: "220 (vsFTPd 3.0.5)",
@@ -41,14 +57,17 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False          # never share a port something else is using
 
 
-def handler(banner):
+def handler(banner, page=PLAIN_PAGE, status=200):
+    title, content = page
+    if page != PLAIN_PAGE:
+        content = "<p><b>DECOY: not a real device. WebScan test page on this computer only.</b></p>" + content
     class Decoy(BaseHTTPRequestHandler):
         def version_string(self):
             return banner
 
         def do_GET(self):
-            body = b"<!doctype html><title>DECOY (not vulnerable)</title><p>WebScan test decoy.</p>"
-            self.send_response(200)
+            body = f"<!doctype html><title>{title}</title>{content}".encode()
+            self.send_response(status)
             self.send_header("Content-Type", "text/html")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -100,7 +119,8 @@ def main():
     running = []
     try:
         for port, banner in web.items():
-            server = Server(("127.0.0.1", port), handler(banner))
+            server = Server(("127.0.0.1", port), handler(banner, PAGES.get(port - offset, PLAIN_PAGE),
+                                                      STATUS.get(port - offset, 200)))
             running.append(threading.Thread(target=server.serve_forever, daemon=True))
         for port, line in greet.items():
             sock = socket.socket()

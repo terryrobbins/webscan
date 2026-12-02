@@ -35,6 +35,10 @@ from urllib.parse import urlparse, unquote
 
 import webscan_auth
 import webscan_export
+import webscan_import
+import webscan_report
+import webscan_subdomains
+import webscan_resume
 import webscan_shots
 import webscan_vulns
 from webscan_config import APP_NAME, CHECK_GROUPS, COLUMNS, MAX_PER_HOST, SCANS_DIR, VERSION
@@ -42,7 +46,7 @@ from webscan_job import ScanJob, parse_groups
 from webscan_net import fetch_banner
 from webscan_results import diff_scans, parse_scan_rows, row_key
 from webscan_shots import find_shot, shot_dir, shot_path, take_screenshot
-from webscan_targets import HOSTNAMES, estimate, parse_web_ports
+from webscan_targets import estimate, parse_web_ports, valid_name
 
 SCANS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -83,7 +87,8 @@ def history_list():
                 hosts = len({row[0] for row in list(csv.reader(f))[1:] if row})
         except OSError:
             continue
-        items.append({"name": p.name, "hosts": hosts, "mtime": int(p.stat().st_mtime)})
+        items.append({"name": p.name, "hosts": hosts, "mtime": int(p.stat().st_mtime),
+                      "resumable": webscan_resume.state_path(SCANS_DIR, p.name).is_file()})
     return items
 
 
@@ -143,11 +148,12 @@ class Handler(BaseHTTPRequestHandler):
                 ip = str(ipaddress.IPv4Address(q.get("ip", "")))
                 port = int(q.get("port", ""))
                 scheme = q.get("scheme", "http")
-                if scheme not in ("http", "https") or not 0 < port < 65536:
+                name = unquote(q.get("name", ""))
+                if scheme not in ("http", "https") or not 0 < port < 65536 or (name and not valid_name(name)):
                     raise ValueError
             except ValueError:
                 return self._json({"error": "bad target"}, 400)
-            return self._json(fetch_banner(ip, port, scheme))
+            return self._json(fetch_banner(ip, port, scheme, name=name))
         if u.path == "/api/shot":
             try:
                 ip = str(ipaddress.IPv4Address(q.get("ip", "")))
@@ -155,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 return self._json({"error": "bad target"}, 400)
             folder = shot_dir(Path(unquote(q.get("scan", ""))).name)
-            p = find_shot(folder, ip, port, q.get("scheme", "http"))
+            p = find_shot(folder, ip, port, q.get("scheme", "http"), unquote(q.get("name", "")))
             if not p:
                 return self._json({"error": "no screenshot"}, 404)
             return self._send(200, p.read_bytes(), "image/png")
@@ -179,6 +185,33 @@ class Handler(BaseHTTPRequestHandler):
                                   {"Content-Disposition": f'attachment; filename="{stem}.xlsx"'})
             return self._send(200, webscan_export.build_html_report(name, rows, COLUMNS, shot_dir(name)), "text/html",
                               {"Content-Disposition": f'attachment; filename="{stem}_report.html"'})
+        if u.path == "/api/assessment":          # report for leadership or analysts; sends nothing
+            name = Path(unquote(q.get("name", ""))).name
+            p = SCANS_DIR / name
+            audience = q.get("audience", "")
+            if audience not in webscan_report.AUDIENCES and audience != "plextrac":
+                return self._json({"error": "bad audience"}, 400)
+            if not p.is_file():
+                return self._json({"error": "not found"}, 404)
+            stem = re.sub(r"[^A-Za-z0-9._-]", "_", p.stem)
+            rows = parse_scan_rows(p.read_text(encoding="utf-8", errors="replace"))
+            if audience == "plextrac":       # UTF-8 with a byte order mark: PlexTrac asks for "CSV UTF-8"
+                return self._send(200, ("\ufeff" + webscan_report.plextrac_csv(name, rows)).encode("utf-8"), "text/csv",
+                                  {"Content-Disposition": f'attachment; filename="{stem}_plextrac_findings.csv"'})
+            page = webscan_report.build(name, rows, audience)
+            return self._send(200, page, "text/html",
+                              {"Content-Disposition": f'attachment; filename="{stem}_{audience}_report.html"'})
+        if u.path == "/api/result-findings":     # CVEs beside each result on the Scan page; sends nothing
+            name = Path(unquote(q.get("name", ""))).name
+            job = JOB
+            if job and job.filename == name:       # the file of a running scan can be a little behind
+                with job.lock:
+                    rows = list(job.rows)
+            elif (SCANS_DIR / name).is_file():
+                rows = parse_scan_rows((SCANS_DIR / name).read_text(encoding="utf-8", errors="replace"))
+            else:
+                return self._json({"error": "not found"}, 404)
+            return self._json(webscan_vulns.by_result(rows))
         if u.path == "/api/findings":
             name = Path(unquote(q.get("name", ""))).name
             p = SCANS_DIR / name
@@ -259,12 +292,24 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/api/findings-export":
             return self._export_findings(body)
+        if path == "/api/import":      # reads a file the page sends; nothing is scanned
+            try:
+                result = webscan_import.parse(str(body.get("text", "")).encode("utf-8"))
+            except (ValueError, AttributeError) as e:
+                return self._json({"error": f"Could not import: {e}"}, 400)
+            return self._json({"block": webscan_import.scope_block(result, body.get("name", "file")),
+                               "count": len(result["lines"]), "summary": webscan_import.summary(result)})
         if path == "/api/estimate":
             return self._json(estimate(body.get("scope", ""), body.get("exclude", "")))
+        if path == "/api/subdomains":    # DNS lookups and, if on, a crt.sh search; no scanning
+            return self._json(webscan_subdomains.expand_scope(str(body.get("scope", "")),
+                                                              body.get("cert_logs") is not False))
         if path == "/api/start":
             with JOB_LOCK:
                 if JOB and JOB.state in ("preparing", "running", "stopping"):
                     return self._json({"error": "A scan is already running."}, 409)
+                if estimate(str(body.get("scope", "")), "")["wildcards"]:     # never skipped silently
+                    return self._json({"error": "Search for the *. subdomains first, then start the scan."}, 400)
                 web, b1 = parse_web_ports(body.get("web_ports", ""))
                 groups, b2 = parse_groups(body.get("groups"))
                 if b1 or b2:
@@ -277,7 +322,17 @@ class Handler(BaseHTTPRequestHandler):
                               body.get("name", ""), parse_codes(body.get("codes")), web, groups,
                               body.get("shots") is True, body.get("all_ports") is True,
                               clamp(body.get("per_host"), 1, MAX_PER_HOST, 1),
-                              body.get("greetings") is True)
+                              body.get("greetings") is True, body.get("shot_codes"))
+                threading.Thread(target=JOB.run, daemon=True).start()
+                return self._json({"ok": True, "filename": JOB.filename})
+        if path == "/api/resume":
+            with JOB_LOCK:
+                if JOB and JOB.state in ("preparing", "running", "stopping"):
+                    return self._json({"error": "A scan is already running."}, 409)
+                try:
+                    JOB = ScanJob.resume(str(body.get("name", "")))
+                except (ValueError, OSError) as e:
+                    return self._json({"error": str(e)}, 400)
                 threading.Thread(target=JOB.run, daemon=True).start()
                 return self._json({"ok": True, "filename": JOB.filename})
         if path == "/api/shot-one":   # capture on demand (e.g. host that wasn't shot during the scan)
@@ -285,16 +340,17 @@ class Handler(BaseHTTPRequestHandler):
                 ip = str(ipaddress.IPv4Address(body.get("ip", "")))
                 port = int(body.get("port"))
                 scheme = body.get("scheme", "http")
-                if scheme not in ("http", "https") or not 0 < port < 65536:
+                host = str(body.get("name", ""))
+                if scheme not in ("http", "https") or not 0 < port < 65536 or (host and not valid_name(host)):
                     raise ValueError
             except (ValueError, TypeError):
                 return self._json({"error": "bad target"}, 400)
             name = Path(body.get("scan", "")).name
             if not name:
                 return self._json({"error": "no scan"}, 400)
-            out = shot_path(shot_dir(name), ip, port, scheme)
-            ok = take_screenshot(f"{scheme}://{HOSTNAMES.get(ip, ip)}:{port}/", out)
-            return self._json({"ok": ok, "browser": bool(webscan_shots.BROWSER), "error": webscan_shots.LAST_SHOT_ERROR.get(str(out), "")})
+            out = shot_path(shot_dir(name), ip, port, scheme, host)
+            ok = take_screenshot(f"{scheme}://{host or ip}:{port}/", out, ip=ip)
+            return self._json({"ok": ok, "browser": bool(webscan_shots.BROWSER), "error": webscan_shots.explain(webscan_shots.LAST_SHOT_ERROR.get(str(out), ""))})
         if path == "/api/stop":
             with JOB_LOCK:
                 if JOB:
@@ -309,6 +365,7 @@ class Handler(BaseHTTPRequestHandler):
             p = SCANS_DIR / Path(body.get("name", "")).name
             if p.is_file() and p.suffix == ".csv":
                 p.unlink()
+                webscan_resume.state_path(SCANS_DIR, p.name).unlink(missing_ok=True)
                 import shutil
                 shutil.rmtree(shot_dir(p.name), ignore_errors=True)
             return self._json({"ok": True})

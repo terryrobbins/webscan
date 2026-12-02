@@ -44,7 +44,18 @@ jobs:
             grep -q "is running on 127.0.0.1" "$name.out"
           done
 
+      - name: Stop if newer source is already on main
+        id: newest
+        run: |
+          git fetch -q origin main
+          if git diff --quiet "$GITHUB_SHA" FETCH_HEAD -- . ':!release'; then
+            echo "newest=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "main has newer source; its own build will commit and upload the programs"
+          fi
+
       - name: Commit to release/
+        if: steps.newest.outputs.newest == 'yes'
         run: |
           cp dist/WebScan-linux dist/WebScanDemo-linux release/
           chmod +x release/WebScan-linux release/WebScanDemo-linux
@@ -53,10 +64,12 @@ jobs:
           git add release/WebScan-linux release/WebScanDemo-linux
           git diff --cached --quiet && exit 0
           git commit -m "Rebuild Linux programs [skip ci]"
-          git pull --rebase
+          # another build of this same source may have committed first: keep this one's programs
+          git pull --rebase -X theirs
           git push
 
       - name: Update the downloads on the Releases page
+        if: steps.newest.outputs.newest == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload latest dist/WebScan-linux dist/WebScanDemo-linux --clobber

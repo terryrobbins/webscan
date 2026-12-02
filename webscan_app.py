@@ -41,7 +41,7 @@ import webscan_subdomains
 import webscan_resume
 import webscan_shots
 import webscan_vulns
-from webscan_config import APP_NAME, CHECK_GROUPS, COLUMNS, MAX_PER_HOST, SCANS_DIR, VERSION
+from webscan_config import APP_NAME, CHECK_GROUPS, COLUMNS, MAX_PER_HOST, SCANS_DIR
 from webscan_job import ScanJob, parse_groups
 from webscan_net import fetch_banner
 from webscan_results import diff_scans, parse_scan_rows, row_key
@@ -127,7 +127,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, "forbidden", "text/plain")
         u = urlparse(self.path)
         if u.path == "/":
-            page = UI_HTML.replace("__VERSION__", VERSION).replace("__GROUPS__", json.dumps(CHECK_GROUPS))
+            page = UI_HTML.replace("__GROUPS__", json.dumps(CHECK_GROUPS))
             return self._send(200, page, "text/html")          # holds no secret
         if u.path == "/api/hello":                             # lets a new launch recognise this copy
             m = re.fullmatch(r"nonce=([0-9a-f]{32})", u.query)
@@ -198,7 +198,7 @@ class Handler(BaseHTTPRequestHandler):
             if audience == "plextrac":       # UTF-8 with a byte order mark: PlexTrac asks for "CSV UTF-8"
                 return self._send(200, ("\ufeff" + webscan_report.plextrac_csv(name, rows)).encode("utf-8"), "text/csv",
                                   {"Content-Disposition": f'attachment; filename="{stem}_plextrac_findings.csv"'})
-            page = webscan_report.build(name, rows, audience)
+            page = webscan_report.build(name, rows, audience, dark=q.get("theme") != "light")
             return self._send(200, page, "text/html",
                               {"Content-Disposition": f'attachment; filename="{stem}_{audience}_report.html"'})
         if u.path == "/api/result-findings":     # CVEs beside each result on the Scan page; sends nothing
@@ -419,7 +419,7 @@ def main():
         return
     PORT = SERVER.server_address[1]
     webscan_auth.write_instance(PORT, ACCESS.key)
-    print(f"{APP_NAME} {VERSION} is running on 127.0.0.1:{PORT}")
+    print(f"{APP_NAME} is running on 127.0.0.1:{PORT}")
     print(f"Scans are saved in {SCANS_DIR}")
     print("To open it, use this link within 10 minutes (it works once):")
     print(webscan_auth.launch_url(ACCESS.key, PORT, webscan_auth.PRINT_TTL))

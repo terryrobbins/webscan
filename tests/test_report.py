@@ -69,6 +69,12 @@ class Reports(unittest.TestCase):
         self.assertTrue(all(f["severity"] in ("Informational", "Low", "Medium", "High", "Critical") for f in found))
         self.assertTrue(all(f["title"] and f["description"] for f in found))
 
+    def test_dark_by_default_light_when_asked(self):
+        self.assertIn('<html lang="en" class="dark">', self.build("executive"))
+        light = webscan_report.build("s.csv", ROWS, "technical", self.paths, dark=False)
+        self.assertNotIn('class="dark"', light)
+        self.assertIn("@media print", light)
+
     def test_unknown_audience_is_refused(self):
         with self.assertRaises(ValueError):
             self.build("everyone")

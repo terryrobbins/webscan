@@ -11,7 +11,7 @@ import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 from webscan_categories import categorize
-from webscan_config import GREETING_WAIT, VERSION, WEB
+from webscan_config import GREETING_WAIT, WEB
 
 TITLE_RE = re.compile(rb"<title[^>]*>([^<]*)", re.I)
 
@@ -96,7 +96,7 @@ def probe_web(ip, port, scheme, conn_to, http_to, codes=(200,), name=""):
         else:
             conn = http.client.HTTPConnection(name, port)
         conn.sock = sock
-        conn.request("GET", "/", headers={"User-Agent": f"WebScan/{VERSION}", "Accept": "*/*", "Connection": "close"})
+        conn.request("GET", "/", headers={"User-Agent": "WebScan", "Accept": "*/*", "Connection": "close"})
         resp = conn.getresponse()
         if codes and resp.status not in codes:
             return True, None, f"answered with status {resp.status}, which is not selected"
@@ -275,7 +275,7 @@ def fetch_banner(ip, port, scheme, timeout=6, name=""):
         else:
             conn = http.client.HTTPConnection(host, port)
         conn.sock = sock
-        conn.request("GET", "/", headers={"User-Agent": f"WebScan/{VERSION}", "Accept": "*/*", "Connection": "close"})
+        conn.request("GET", "/", headers={"User-Agent": "WebScan", "Accept": "*/*", "Connection": "close"})
         r = conn.getresponse()
         out["status"], out["reason"] = r.status, r.reason
         out["version"] = {10: "HTTP/1.0", 11: "HTTP/1.1"}.get(r.version, "HTTP")

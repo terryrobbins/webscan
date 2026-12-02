@@ -7,7 +7,7 @@ import re
 import zipfile
 from xml.sax.saxutils import escape as xesc
 
-from webscan_config import CHECK_GROUPS, GROUP_IDS, VERSION
+from webscan_config import CHECK_GROUPS, GROUP_IDS
 from webscan_results import checked_groups, scheme_of
 from webscan_shots import find_shot
 
@@ -77,7 +77,7 @@ def build_html_report(name, rows, columns, shot_dir):
     ths = "".join(f"<th>{HEAD[c]}</th>" for c in columns) + "<th>Screenshot</th>"
     return (f'<!doctype html><meta charset="utf-8"><title>WebScan report - {esc(name)}</title><style>{REPORT_CSS}</style>'
             f'<h2>WebScan report - {esc(name)}</h2><p>{len({r.get("ip") for r in rows})} host(s), {len(rows)} result(s). Click a column header to sort; '
-            f'click a screenshot to enlarge. WebScan {VERSION}.</p><input id="q" placeholder="Filter...">'
+            f'click a screenshot to enlarge.</p><input id="q" placeholder="Filter...">'
             f'<table id="t"><thead><tr>{ths}</tr></thead><tbody>{"".join(trs)}</tbody></table><script>{REPORT_JS}</script>')
 
 
@@ -233,7 +233,7 @@ def findings_csv(result, items):
 def _about(result, name, items, note):
     meta = result["db"] or {}
     return [("Scan", name), ("Findings in this export", f"{len(items)} of {len(result['items'])}"),
-            ("Filters and sort", note or "none"), ("WebScan", VERSION),
+            ("Filters and sort", note or "none"),
             ("Database", f"built {meta.get('built', '?')}; ATT&CK {meta.get('attack_version', '?')}; "
                          f"KEV {meta.get('kev_version', '?')}; EPSS {meta.get('epss_date', '?')}"),
             ("Read this", CAVEATS),

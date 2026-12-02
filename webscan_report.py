@@ -11,7 +11,7 @@ import re
 import time
 from pathlib import Path
 
-from webscan_config import CHECK_GROUPS, VERSION
+from webscan_config import CHECK_GROUPS
 from webscan_results import checked_groups, ip_key
 import webscan_vulns
 
@@ -134,6 +134,12 @@ th{background:#eef0f5}.lvl{display:inline-block;padding:2px 10px;border-radius:4
 .num{font-size:28px;font-weight:700}.stats{display:flex;gap:12px;flex-wrap:wrap}.stats>div{border:1px solid #cfd3dc;border-radius:6px;padding:8px 14px;min-width:150px}
 [contenteditable]{border-bottom:1px dashed #999;min-width:200px;display:inline-block}[contenteditable]:empty:before{content:attr(data-ph);color:#999}
 .desc{color:#444;font-size:12.5px}button.print{float:right;padding:6px 14px}
+@media screen{html.dark body{background:#0d1117;color:#e6edf3}html.dark .meta,html.dark .note{color:#9aa4b2}
+html.dark .desc{color:#b8c0cc}html.dark h2{border-bottom-color:#e6edf3}html.dark a{color:#6cb6ff}
+html.dark th{background:#1c2330}html.dark th,html.dark td,html.dark .box,html.dark .stats>div{border-color:#30363d}
+html.dark .box.High,html.dark .box.Elevated,html.dark .box.Moderate,html.dark .box.Low{background:#161b22}
+html.dark .kev{color:#ff7b72}html.dark [contenteditable]{border-bottom-color:#6e7681}
+html.dark button.print{background:#21262d;color:#e6edf3;border:1px solid #30363d}}
 @media print{button.print{display:none}[contenteditable]{border:0}[contenteditable]:empty:before{content:""}body{margin:0;max-width:none}h2{page-break-after:avoid}}"""
 
 
@@ -146,7 +152,7 @@ def _head(title, name, result, audience, rows):
             f'<tr><td>Prepared for</td><td><span contenteditable data-ph="Click to type the organisation"></span></td></tr>'
             f'<tr><td>Prepared by</td><td><span contenteditable data-ph="Click to type your name and unit"></span></td></tr>'
             f'<tr><td>Scan</td><td>{esc(name)} (run {esc(_scan_time(name))})</td></tr>'
-            f'<tr><td>Report made</td><td>{esc(time.strftime("%Y-%m-%d %H:%M"))} by WebScan {esc(VERSION)}; '
+            f'<tr><td>Report made</td><td>{esc(time.strftime("%Y-%m-%d %H:%M"))} by WebScan; '
             f'vulnerability data built {esc(built)}</td></tr></table></div>')
 
 
@@ -304,15 +310,17 @@ def _notices():
     return NOTICES
 
 
-def build(name, rows, audience, paths=None):
-    """The report as an HTML page. Raises ValueError for an unknown audience."""
+def build(name, rows, audience, paths=None, dark=True):
+    """The report as an HTML page: dark on screen if dark, always light when printed.
+    Raises ValueError for an unknown audience."""
     if audience not in AUDIENCES:
         raise ValueError("unknown audience")
     result = webscan_vulns.analyze(rows, paths)
     if not result["available"]:
         result = dict(result, access={}, unrecognised=[])
     page = executive if audience == "executive" else technical
-    return page(Path(name).name, rows, result)
+    out = page(Path(name).name, rows, result)
+    return out.replace('<html lang="en">', '<html lang="en" class="dark">', 1) if dark else out
 
 
 # PlexTrac: its "Report Findings CSV" template. Headers from PlexTrac's documentation; its

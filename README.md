@@ -148,6 +148,7 @@ Above the results, choose **Executive (C-suite)** or **Technical** and press **A
 
 - **Executive:** an overall level of concern (High, Elevated, Moderate or Low), the top issues in plain words with how many systems each affects, recommended next steps, and what the assessment did not cover. No CVE numbers.
 - **Technical:** the same issues with addresses, software versions, the top CVEs for each (type of flaw, CVSS, EPSS, whether used in attacks), ATT&CK codes and mitigations for open services, a list of every web service found, banners WebScan could not check, and an appendix of every possible CVE.
+- Reports open in dark mode. To change that, turn off **Settings > Assessment reports > Dark mode**. Printing or saving as PDF always gives a white page.
 - Click **Prepared for** and **Prepared by** at the top of the page to type them before printing.
 - Every finding is marked **not verified**. The level of concern comes from fixed rules: High for software with flaws used in attacks, reachable OT ports, or Telnet/FTP; Elevated for high or critical CVEs or open Remote Desktop, file sharing, VNC or remote management; Moderate for other CVEs, other remote logins or login pages.
 - **PlexTrac findings (CSV)** in the same list saves the issues as PlexTrac's *Report Findings CSV* template (in PlexTrac: open a report, Findings, Add Findings, CSV). One finding per software version and per kind of open service, all with status Open and tags `webscan, unverified`. `cvss_temporal` holds the highest CVSS base score; `cwe` is blank; several CVEs and assets are separated by commas. The headers follow PlexTrac's documentation, which says the columns must match its template exactly: compare with the template your PlexTrac offers before the first import.
@@ -171,7 +172,7 @@ Use **Resume** in History, or `python webscan_cli.py --resume FILE.csv`. It also
 - Finished addresses are skipped. An address that was being scanned is scanned again, and results go into the same file. Addresses finished shortly before a crash may be scanned again.
 - Domains are looked up again. A name that now points to a new address is scanned there.
 - The details are kept in `<scan>.state.json` next to the results and removed when the scan finishes. The list of ports without a result is not kept.
-- Scans stopped in version 1.0 cannot be resumed.
+- Scans stopped by older copies of WebScan, made before resuming was added, cannot be resumed.
 
 Port columns follow what the shown scan checked, not the current settings. The CSV's `checked` column lists those groups, so an empty port cell in a checked group means none were open. CSVs from earlier versions have no `checked` column and are read as having checked Common and OT ports. Comparisons only compare a port group that both scans checked; greetings are not compared.
 

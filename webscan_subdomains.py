@@ -12,7 +12,6 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from webscan_config import VERSION
 from webscan_targets import clean_line, found_heading, split_wildcard, valid_name
 
 CRTSH_URL = "https://crt.sh/?"
@@ -55,7 +54,7 @@ def under(name, base):
 def log_names(base, timeout=CRTSH_TIMEOUT):
     """Names under base that appear in public certificates. Raises ValueError with a reason."""
     url = CRTSH_URL + urllib.parse.urlencode({"q": "%." + base, "output": "json"})
-    request = urllib.request.Request(url, headers={"User-Agent": f"WebScan/{VERSION}"})
+    request = urllib.request.Request(url, headers={"User-Agent": "WebScan"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as reply:
             data = reply.read(CRTSH_MAX_BYTES + 1)

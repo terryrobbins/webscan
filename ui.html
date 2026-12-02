@@ -208,7 +208,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var
 </head>
 <body>
 <header>
-  <div class="logo"><i>◎</i> WebScan <small>v__VERSION__</small></div>
+  <div class="logo"><i>◎</i> WebScan</div>
   <nav id="nav">
     <button data-v="scan" class="on">Scan</button>
     <button data-v="compare">Compare</button>
@@ -387,6 +387,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var
         <span><b>Pause to check the list before scanning</b><small>Off: one press of Start searches and then scans everything found. A subdomain can point to a system run by someone else, so turn this on if you need to remove any first.</small></span></label>
     </div>
     <div class="card">
+      <h3>Assessment reports</h3>
+      <label class="switch" style="margin-top:10px"><input type="checkbox" id="reportDark"><span class="trk"></span>
+        <span><b>Dark mode</b><small>Executive and technical reports open with a dark background. Printing or saving as PDF always uses a white page.</small></span></label>
+    </div>
+    <div class="card">
       <h3>Service greetings</h3>
       <label class="switch" style="margin-top:10px"><input type="checkbox" id="greetings"><span class="trk"></span>
         <span><b>Record service greetings</b><small>Some services, such as SSH, FTP and mail, announce themselves when you connect. This listens for up to 2 seconds on open ports in the groups that are on, and sends nothing. Never used on ports in the OT list, or on ports already tried as web ports. Quiet open ports make the scan slower. A greeting is only what the service says about itself.</small></span></label>
@@ -495,7 +500,7 @@ $("#allports").checked=localStorage.getItem("webscan_allports")==="1";$("#allpor
 /* settings: which extra things a scan checks */
 const OLD_PORT_KEYS={common:"webscan_pcom",ot:"webscan_pot"};   // keep port lists typed in earlier versions
 function defaultSettings(){
-  return{shots:false,shot_codes:[200],greetings:false,cert_logs:true,review_subs:false,per_host:1,groups:Object.fromEntries(GROUPS.map(g=>[g.id,{on:g.on,ports:""}]))};
+  return{shots:false,shot_codes:[200],greetings:false,cert_logs:true,review_subs:false,report_dark:true,per_host:1,groups:Object.fromEntries(GROUPS.map(g=>[g.id,{on:g.on,ports:""}]))};
 }
 const SHOT_CODES=[200,301,302,303,307,308,401,403,404,500,503];   // 3xx: the destination, only if in scope
 /* a status that is not recorded gives no row, so there is nothing to picture */
@@ -513,7 +518,7 @@ function loadSettings(){
     else if(OLD_PORT_KEYS[g.id])d.groups[g.id].ports=localStorage.getItem(OLD_PORT_KEYS[g.id])||"";
   });
   if(sv&&Array.isArray(sv.shot_codes)){const c=sv.shot_codes.map(Number).filter(n=>SHOT_CODES.includes(n));if(c.length)d.shot_codes=c}
-  if(sv){d.review_subs=sv.review_subs===true;d.cert_logs=sv.cert_logs!==false;d.greetings=sv.greetings===true;d.shots=sv.shots===true;d.per_host=Math.min(10,Math.max(1,parseInt(sv.per_host)||1))}
+  if(sv){d.report_dark=sv.report_dark!==false;d.review_subs=sv.review_subs===true;d.cert_logs=sv.cert_logs!==false;d.greetings=sv.greetings===true;d.shots=sv.shots===true;d.per_host=Math.min(10,Math.max(1,parseInt(sv.per_host)||1))}
   return d;
 }
 let settings=loadSettings();
@@ -528,7 +533,7 @@ function renderSettings(){
     <span><b>${esc(g.label)}</b><small>${esc(g.help)}</small></span></label>
     <input type="text" data-p="${g.id}" aria-label="${esc(g.label)} port list" value="${esc(settings.groups[g.id].ports)}" placeholder="${esc(g.ports.join(", ")||"e.g. 8008, 5000-5005")}"></div>`).join("");
   $$("#shotCodes .chip").forEach(c=>c.classList.toggle("on",settings.shot_codes.includes(+c.dataset.c)));
-  $("#shots").checked=settings.shots;$("#greetings").checked=settings.greetings;$("#certLogs").checked=settings.cert_logs;$("#reviewSubs").checked=settings.review_subs;$("#perHost").value=settings.per_host;
+  $("#shots").checked=settings.shots;$("#greetings").checked=settings.greetings;$("#certLogs").checked=settings.cert_logs;$("#reviewSubs").checked=settings.review_subs;$("#reportDark").checked=settings.report_dark;$("#perHost").value=settings.per_host;
 }
 function settingsChanged(){saveSettings();renderSummary();shotNote();renderRows();if(estWild.length)est()}
 $$("#shotCodes .chip").forEach(c=>c.onclick=()=>{
@@ -545,6 +550,7 @@ $("#groupList").addEventListener("input",e=>{
   settingsChanged();
 });
 $("#reviewSubs").onchange=e=>{settings.review_subs=e.target.checked;settingsChanged()};
+$("#reportDark").onchange=e=>{settings.report_dark=e.target.checked;saveSettings()};
 $("#certLogs").onchange=e=>{settings.cert_logs=e.target.checked;settingsChanged()};
 $("#greetings").onchange=e=>{settings.greetings=e.target.checked;settingsChanged()};
 $("#shots").onchange=e=>{settings.shots=e.target.checked;settingsChanged()};
@@ -952,7 +958,7 @@ $("#repAudience").onchange=e=>localStorage.setItem("webscan_audience",e.target.v
 $("#exportAssess").onclick=async()=>{
   if(!curFile)return;
   if(["running","preparing","stopping"].includes(lastState)){toast("Wait for the scan to finish");return}
-  const aud=$("#repAudience").value,r=await fetch(`/api/assessment?name=${encodeURIComponent(curFile)}&audience=${aud}`,{headers:{"X-Token":TOKEN}});
+  const aud=$("#repAudience").value,r=await fetch(`/api/assessment?name=${encodeURIComponent(curFile)}&audience=${aud}&theme=${settings.report_dark?"dark":"light"}`,{headers:{"X-Token":TOKEN}});
   if(!r.ok){toast("Could not make the report");return}
   const a=document.createElement("a");a.href=URL.createObjectURL(await r.blob());a.download=curFile.replace(/\.csv$/,"")+(aud==="plextrac"?"_plextrac_findings.csv":`_${aud}_report.html`);a.click();
 };$("#exportXlsx").onclick=()=>exportAs("xlsx");

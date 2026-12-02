@@ -17,7 +17,7 @@ import webscan_export
 import webscan_import
 import webscan_subdomains
 import webscan_vulns
-from webscan_config import CHECK_GROUPS, GROUP_IDS, MAX_PER_HOST, SCANS_DIR, SHOT_CODES, VERSION
+from webscan_config import CHECK_GROUPS, GROUP_IDS, MAX_PER_HOST, SCANS_DIR, SHOT_CODES
 from webscan_job import ScanJob, parse_groups
 from webscan_results import host_count
 from webscan_targets import estimate, parse_web_ports
@@ -108,7 +108,6 @@ def build_parser():
     p.add_argument("--resume", metavar="SCAN",
                    help="carry on a stopped scan, by its file name in the scans folder, with its saved settings")
     p.add_argument("--yes", action="store_true", help=f"confirm scans over {MAX_UNCONFIRMED} targets")
-    p.add_argument("--version", action="version", version=f"WebScan {VERSION}")
     return p
 
 

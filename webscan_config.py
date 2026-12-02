@@ -6,7 +6,6 @@ the scanner, CSV, exports, comparison and Settings page all read this list.
 from pathlib import Path
 
 APP_NAME = "WebScan"
-VERSION = "1.1"
 # Status codes that can be pictured. A redirect has no page of its own, so its destination is
 # pictured, and only when that is in the scope (see redirect_destination).
 SHOT_CODES = (200, 301, 302, 303, 307, 308, 401, 403, 404, 500, 503)
